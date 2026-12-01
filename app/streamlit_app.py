@@ -16,11 +16,16 @@ from app.core.config import get_settings  # noqa: E402
 from app.evaluation import evaluate_retrieval  # noqa: E402
 from app.experiments import ExperimentTracker  # noqa: E402
 from app.indexing import process_documents  # noqa: E402
-from app.rag_pipeline import ask_question  # noqa: E402
+from app.rag_pipeline import stream_ask_question  # noqa: E402
 from app.registry import DocumentRegistry  # noqa: E402
 from app.reranking import rerank_documents  # noqa: E402
 from app.retrieval import retrieve_documents  # noqa: E402
 from app.ui.learning_labs import render_learning_lab  # noqa: E402
+from app.ui.visualizations import (  # noqa: E402
+    build_experiment_comparison_chart,
+    build_stage_latency_chart,
+    highlight_evidence_html,
+)
 from app.vector_store import ChromaVectorStore  # noqa: E402
 
 st.set_page_config(page_title="RAG Learning Lab", page_icon="🧠", layout="wide")
@@ -49,11 +54,44 @@ with st.sidebar.expander("Model & Retrieval Config", expanded=False):
     selected_model = st.text_input("Ollama Model", value=settings.llm_model)
     selected_temp = st.slider("Temperature", 0.0, 1.0, float(settings.llm_temperature), 0.05)
     selected_strategy = st.selectbox("Retrieval Strategy", ["hybrid", "dense", "sparse"])
+    selected_expansion = st.checkbox("Multi-Query Expansion", value=settings.query_expansion_enabled)
+
+
+def _render_result_details(query_text: str, result: dict) -> None:
+    rel = result.get("reliability", {})
+    level = rel.get("assessment", "n/a")
+    badge_color = {"high": "#238636", "medium": "#d29922", "low": "#f85149", "insufficient": "#6e7681"}.get(level, "#4c9aff")
+    st.markdown(
+        f'<span style="background:{badge_color};color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;">'
+        f"Reliability ({rel.get('score_type', 'heuristic')}): {level.upper()} ({rel.get('score', 0.0)})</span> "
+        f"&nbsp; Route: <code>{result['route']}</code> &nbsp;|&nbsp; Latency: <code>{result['latency_ms']} ms</code> "
+        f"&nbsp;|&nbsp; Trace: <code>{result['trace_id'][:12]}</code>",
+        unsafe_allow_html=True,
+    )
+    if result.get("invalid_citations"):
+        st.warning(f"Flagged unverified citation markers: {result['invalid_citations']}")
+    if result.get("citations"):
+        with st.expander(f"Verified Citations ({len(result['citations'])})", expanded=True):
+            for cite in result["citations"]:
+                page_str = f" (p.{cite['page']})" if cite.get("page") is not None else ""
+                st.markdown(f"**[{cite['citation_id']}] {cite['source']}{page_str}**")
+                highlighted = highlight_evidence_html(query_text, cite["evidence"])
+                st.markdown(f'<div style="font-size:13px;line-height:1.5;opacity:0.9;">{highlighted}</div>', unsafe_allow_html=True)
+    elif result.get("sources"):
+        with st.expander(f"Retrieved Context Pool ({len(result['sources'])})"):
+            for src in result["sources"]:
+                st.markdown(f"**{src['metadata'].get('source', 'unknown')}**")
+                st.markdown(highlight_evidence_html(query_text, src["chunk"][:250]), unsafe_allow_html=True)
+
+    if result.get("stages"):
+        with st.expander("Stage Latency Waterfall"):
+            st.altair_chart(build_stage_latency_chart(result["stages"]), use_container_width=True)
+
 
 if page == "RAG Chat & Citations":
     st.header("RAG Chat & Verifiable Citations")
     col_cfg1, col_cfg2, col_cfg3 = st.columns([2, 1, 1])
-    use_conv = col_cfg1.toggle("Conversational Session Memory", value=True)
+    use_conv = col_cfg1.toggle("Conversational Session Memory", value=False)
     top_k = col_cfg2.slider("Top-K", 1, 10, settings.top_k)
     if col_cfg3.button("New Session"):
         st.session_state.session_id = ConversationStore().create_session()
@@ -68,47 +106,45 @@ if page == "RAG Chat & Citations":
     if question:
         with st.chat_message("user"):
             st.write(question)
-        with st.spinner("Running RAG pipeline..."):
-            if use_conv:
-                result = chat_with_rag(
-                    question,
-                    session_id=st.session_state.session_id,
-                    top_k=top_k,
-                    model_name=selected_model,
-                    temperature=selected_temp,
-                    retrieval_strategy=selected_strategy,
-                )
-            else:
-                result = ask_question(
-                    question,
-                    top_k=top_k,
-                    model_name=selected_model,
-                    temperature=selected_temp,
-                    retrieval_strategy=selected_strategy,
-                )
 
-        st.session_state.recent_traces.insert(0, result)
         with st.chat_message("assistant"):
-            st.write(result["answer"])
-            rel = result.get("reliability", {})
-            st.caption(
-                f"Route: `{result['route']}` | Reliability ({rel.get('score_type', 'heuristic')}): "
-                f"**{rel.get('assessment', 'n/a')}** ({rel.get('score', 0.0)}) | "
-                f"Latency: `{result['latency_ms']} ms` | Trace: `{result['trace_id'][:12]}`"
-            )
-            if result.get("invalid_citations"):
-                st.warning(f"Flagged unverified citation markers: {result['invalid_citations']}")
-            if result.get("citations"):
-                with st.expander(f"Verified Citations ({len(result['citations'])})"):
-                    for cite in result["citations"]:
-                        page_str = f" (p.{cite['page']})" if cite.get("page") is not None else ""
-                        st.markdown(f"**[{cite['citation_id']}] {cite['source']}{page_str}**")
-                        st.caption(cite["evidence"])
-            elif result.get("sources"):
-                with st.expander(f"Retrieved Context Pool ({len(result['sources'])})"):
-                    for src in result["sources"]:
-                        st.markdown(f"**{src['metadata'].get('source', 'unknown')}**")
-                        st.caption(src["chunk"][:250])
+            if use_conv:
+                with st.spinner("Thinking with conversation memory..."):
+                    result = chat_with_rag(
+                        question,
+                        session_id=st.session_state.session_id,
+                        top_k=top_k,
+                        model_name=selected_model,
+                        temperature=selected_temp,
+                        retrieval_strategy=selected_strategy,
+                    )
+                st.write(result["answer"])
+            else:
+                status_box = st.status("Running RAG pipeline...", expanded=False)
+                result_holder: dict = {}
+
+                def _token_gen():
+                    for event in stream_ask_question(
+                        question,
+                        top_k=top_k,
+                        model_name=selected_model,
+                        temperature=selected_temp,
+                        retrieval_strategy=selected_strategy,
+                        query_expansion=selected_expansion,
+                    ):
+                        if event["type"] == "stage":
+                            status_box.update(label=f"Stage: {event['stage']}...")
+                        elif event["type"] == "token":
+                            yield event["token"]
+                        elif event["type"] == "done":
+                            result_holder["result"] = event["result"]
+
+                st.write_stream(_token_gen())
+                status_box.update(label="Pipeline complete", state="complete")
+                result = result_holder["result"]
+
+            st.session_state.recent_traces.insert(0, result)
+            _render_result_details(question, result)
 
 elif page == "Knowledge Base & Ingestion":
     st.header("Knowledge Base & Document Management")
@@ -162,7 +198,7 @@ elif page == "Retrieval Debugger":
                     res = rerank_documents(q, res, top_k=k)
                 for i, r in enumerate(res, 1):
                     st.markdown(f"**#{i}** `{Path(str(r['metadata'].get('source', ''))).name}`")
-                    st.caption(r["chunk"][:180])
+                    st.markdown(highlight_evidence_html(q, r["chunk"][:180]), unsafe_allow_html=True)
 
 elif page == "Evaluation & Experiments":
     st.header("Evaluation Dashboard & Experiment Laboratory")
@@ -190,9 +226,10 @@ elif page == "Evaluation & Experiments":
         )
         st.json(summary.model_dump(exclude={"case_results"}))
 
-    st.subheader("Saved Experiment Runs")
     exps = ExperimentTracker().list_experiments()
     if exps:
+        st.subheader("Experiment Comparison")
+        st.altair_chart(build_experiment_comparison_chart(exps), use_container_width=True)
         st.dataframe(exps, use_container_width=True)
 
     reports_dir = Path("eval/reports")
@@ -228,6 +265,7 @@ elif page == "Observability & Health":
     if st.session_state.recent_traces:
         for tr in st.session_state.recent_traces[:10]:
             with st.expander(f"Trace `{tr['trace_id'][:12]}` | {tr['route']} | {tr['latency_ms']} ms"):
+                st.altair_chart(build_stage_latency_chart(tr["stages"]), use_container_width=True)
                 st.dataframe(tr["stages"], use_container_width=True)
     else:
         st.info("Submit a query in RAG Chat to inspect live request stage traces.")

@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     hybrid_sparse_weight: float = Field(default=1.0, ge=0.0, le=10.0)
     rerank_enabled: bool = True
     rerank_candidate_pool: int = Field(default=10, ge=1, le=100)
+    query_expansion_enabled: bool = False
     context_max_tokens: int = Field(default=1500, ge=100, le=16000)
     context_ordering: Literal["relevance", "lost_in_middle"] = "lost_in_middle"
 

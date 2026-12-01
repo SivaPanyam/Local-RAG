@@ -20,6 +20,7 @@ from app.rag_pipeline import ask_question
 from app.reliability import assess_reliability
 from app.reranking import rerank_documents
 from app.retrieval import retrieve_dense, retrieve_documents, retrieve_sparse, tokenize
+from app.ui.visualizations import build_embedding_scatter_chart, compute_2d_projection_df
 from app.vector_store import ChromaVectorStore
 
 LAB_CATALOG = {
@@ -310,16 +311,19 @@ def render_learning_lab() -> None:
             st.code(f"[Chunk {i}] {ch.metadata.get('section', '')}\n{ch.page_content}")
 
     elif lab_name.startswith("3."):
-        t1 = st.text_input("Text A", "Extreme Programming uses pair programming.")
-        t2 = st.text_input("Text B", "XP relies on two developers at one workstation.")
-        if st.button("Compute Embeddings & Cosine Similarity"):
+        t1 = st.text_input("Text A (Query)", "Extreme Programming uses pair programming.")
+        t2 = st.text_input("Text B (Match)", "XP relies on two developers at one workstation.")
+        t3 = st.text_input("Text C (Unrelated)", "Relational databases use SQL tables and foreign keys.")
+        if st.button("Compute Embeddings, Similarity & 2D Projection"):
             model = create_embedding_model()
-            vecs = create_embeddings([t1, t2], model)
+            vecs = create_embeddings([t1, t2, t3], model)
             dot = sum(float(a) * float(b) for a, b in zip(vecs[0], vecs[1], strict=True))
             na = math.sqrt(sum(float(a) * float(a) for a in vecs[0]))
             nb = math.sqrt(sum(float(b) * float(b) for b in vecs[1]))
             cos = dot / (na * nb)
-            st.metric("Cosine Similarity", f"{cos:.4f}")
+            st.metric("Cosine Similarity (A vs B)", f"{cos:.4f}")
+            df_proj = compute_2d_projection_df(vecs, ["Query (A)", "Match (B)", "Unrelated (C)"], [t1, t2, t3])
+            st.altair_chart(build_embedding_scatter_chart(df_proj), use_container_width=True)
             st.write("First 12 dimensions of Text A:", [round(float(x), 4) for x in vecs[0][:12]])
 
     elif lab_name.startswith("4."):
