@@ -1,20 +1,76 @@
 # RAG Learning Lab
 
-A local-first, privacy-preserving, production-oriented **Retrieval-Augmented Generation (RAG)** platform and interactive engineering laboratory built with Python 3.12, FastEmbed, ChromaDB, Okapi BM25, Ollama, FastAPI, and Streamlit.
+A local-first, privacy-preserving, production-oriented **Retrieval-Augmented Generation (RAG)** platform, FastAPI service, and 17-module interactive engineering laboratory built with Python 3.12, FastEmbed, ChromaDB, Okapi BM25, Ollama, FastAPI, Altair, and Streamlit.
 
 No paid APIs or cloud subscriptions are required.
 
 ---
 
-## Architecture
+## Key Capabilities
 
-- **Core Foundation (`app/core/`):** `pydantic-settings` configuration (`RAG_*` env vars), typed Pydantic v2 models, structured `RAGError` hierarchy, and JSON logging + `RequestTracer` stage telemetry.
-- **Ingestion & Registry (`app/ingestion.py`, `app/registry.py`):** Path-traversal & magic-byte validation, SHA-256 content hashing, SQLite `DocumentRegistry` version tracking, failure isolation, and loaders for `.pdf`, `.txt`, `.md`, `.csv`, `.html`, and `.docx`.
-- **Chunking (`app/chunking.py`):** `fixed`, `recursive`, `sentence`, `token`, and `structure_aware` strategies with chunk distribution analytics.
-- **Hybrid Retrieval & Reranking (`app/retrieval.py`, `app/reranking.py`):** Cached CUDA/CPU FastEmbed (`BAAI/bge-small-en-v1.5`), pure-Python Okapi BM25, weighted Reciprocal Rank Fusion (RRF), and local lexical+RRF reranking with duplicate suppression.
-- **Context, Citations & Reliability (`app/context.py`, `app/prompt.py`, `app/citations.py`, `app/reliability.py`):** Token-budgeted `lost_in_middle` ordering, `<untrusted_context>` prompt hardening, `[1]` inline citation verification, and explicit `heuristic` reliability scoring + abstention.
-- **Conversational RAG & Experiments (`app/conversations.py`, `app/experiments.py`):** SQLite session history + query reformulation and reproducible experiment tracking.
-- **Backend API & UI (`app/api.py`, `app/streamlit_app.py`):** Versioned FastAPI `/api/v1/*` endpoints and an interactive Streamlit workspace + 17 RAG Learning Laboratories.
+- **Production Document Ingestion (`app/ingestion.py`, `app/registry.py`):** Path-traversal & magic-byte validation, SHA-256 content hashing, SQLite `DocumentRegistry` version tracking, incremental sync (new/changed/duplicate/deleted), per-file failure isolation, and loaders for `.pdf`, `.txt`, `.md`, `.csv`, `.html`, and `.docx`.
+- **Multi-Strategy Chunking Engine (`app/chunking.py`):** `fixed`, `recursive`, `sentence`, `token`, and `structure_aware` (section-preserving) strategies with distribution analytics.
+- **Hybrid Retrieval & Reranking (`app/retrieval.py`, `app/reranking.py`, `app/query_intelligence.py`):** Cached CUDA/CPU FastEmbed (`BAAI/bge-small-en-v1.5`), pure-Python Okapi BM25, weighted Reciprocal Rank Fusion (RRF), optional multi-query expansion, and local lexical+RRF reranking with Jaccard duplicate suppression.
+- **Context, Grounded Generation & Security (`app/context.py`, `app/prompt.py`, `app/generation.py`):** Token-budgeted `lost_in_middle` ordering, `<untrusted_context>` prompt-injection framing, 1-shot inline citation prompting, bounded Ollama retries, and token streaming (`generate_answer_stream`).
+- **Verifiable Citations & Heuristic Reliability (`app/citations.py`, `app/reliability.py`):** Sentence-level `[1]` citation verification, fabricated citation detection, explicit `score_type="heuristic"` reliability assessment, and abstention handling.
+- **Conversational RAG & Experiment Tracking (`app/conversations.py`, `app/experiments.py`):** SQLite session-isolated history, follow-up query reformulation, and reproducible experiment logging (dataset version, config, model versions, git commit, metrics).
+- **Observability & Evaluation (`app/core/observability.py`, `app/evaluation.py`):** Structured JSON logging with secret/prompt redaction, per-stage `RequestTracer` spans, deterministic retrieval metrics (`Precision@K`, `Recall@K`, `MRR`, `NDCG@K`, `EvidenceHit`), and end-to-end abstention/citation evaluation.
+- **FastAPI Backend & Streaming SSE (`app/api.py`):** Versioned `/api/v1/*` REST + Server-Sent Events (`/api/v1/query/stream`), `/health/live`, `/health/ready`, and `/metrics`.
+- **Streamlit Engineering Console & 17 Learning Labs (`app/streamlit_app.py`, `app/ui/learning_labs.py`, `app/ui/visualizations.py`):** Dark engineering theme, live `st.write_stream()` answers, Altair stage-latency waterfalls, 2D NumPy-SVD embedding scatter plots, XSS-safe highlighted evidence, and 17 interactive RAG stage laboratories.
+
+---
+
+## Project Structure
+
+```text
+rag/
+├── .github/workflows/ci.yml
+├── .streamlit/config.toml
+├── app/
+│   ├── core/
+│   │   ├── config.py
+│   │   ├── exceptions.py
+│   │   ├── models.py
+│   │   └── observability.py
+│   ├── ui/
+│   │   ├── learning_labs.py
+│   │   └── visualizations.py
+│   ├── api.py
+│   ├── chunking.py
+│   ├── citations.py
+│   ├── context.py
+│   ├── conversations.py
+│   ├── embeddings.py
+│   ├── evaluation.py
+│   ├── experiments.py
+│   ├── generation.py
+│   ├── indexing.py
+│   ├── ingestion.py
+│   ├── prompt.py
+│   ├── query_intelligence.py
+│   ├── rag_pipeline.py
+│   ├── registry.py
+│   ├── reliability.py
+│   ├── reranking.py
+│   ├── retrieval.py
+│   ├── streamlit_app.py
+│   └── vector_store.py
+├── docs/
+│   ├── API.md
+│   ├── ARCHITECTURE.md
+│   ├── PROJECT_STATUS.md
+│   ├── RUNBOOK.md
+│   └── THREAT_MODEL.md
+├── eval/
+│   ├── datasets/bcs506_v1.json
+│   └── reports/
+├── tests/
+├── Dockerfile
+├── docker-compose.yml
+├── pyproject.toml
+├── requirements.txt
+└── run_app.py
+```
 
 ---
 
@@ -25,17 +81,28 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ollama pull llama3.2
+```
+
+Run Streamlit UI (`http://localhost:8501`):
+```powershell
 python -m streamlit run app/streamlit_app.py
 ```
 
-FastAPI server:
+Run FastAPI Backend (`http://localhost:8000/docs`):
 ```powershell
 python -m uvicorn app.api:app --host 127.0.0.1 --port 8000
 ```
 
+Run with Docker Compose:
+```powershell
+docker compose up --build -d
+```
+
 ---
 
-## Measured Retrieval Benchmarks (`eval/datasets/bcs506_v1.json`, `top_k=3`)
+## Measured Benchmarks (`eval/datasets/bcs506_v1.json`, `top_k=3`)
+
+### Retrieval Quality & Latency
 
 | Strategy | Precision@3 | Recall@3 | HitRate@3 | MRR | NDCG@3 | EvidenceHit | p50 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -44,14 +111,29 @@ python -m uvicorn app.api:app --host 127.0.0.1 --port 8000
 | `hybrid` (RRF `k=60`) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 0.8889 | 100.18 |
 | `hybrid + rerank` (`pool=10`) | 0.9630 | 1.0 | 1.0 | 1.0 | 0.9739 | 1.0 | 102.52 |
 
+### End-to-End Pipeline (`llama3.2:latest`)
+
+| Prompt Version | Answered Rate | Abstention Acc | Valid Citation Rate | Invalid Citation Rate | Citation Coverage | p50 (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| `v1` (zero-shot) | 0.8889 | 1.0 | 0.2222 | 0.0 | 0.3333 | 3301.24 |
+| `v2` (1-shot citation) | 1.0 | 1.0 | 1.0 | 0.0 | 0.9296 | 2670.24 |
+
 ---
 
 ## Testing & Linting
 
 ```powershell
 ruff check --no-cache app tests
-pytest -p no:cacheprovider
-pytest -p no:cacheprovider -m integration
+pytest -p no:cacheprovider                # 55 deterministic unit & API contract tests
+pytest -p no:cacheprovider -m integration # 4 live ChromaDB + FastEmbed + Ollama tests
 ```
 
-See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), and [docs/RUNBOOK.md](docs/RUNBOOK.md).
+---
+
+## Documentation
+
+- [Architecture Overview](docs/ARCHITECTURE.md)
+- [API Reference](docs/API.md)
+- [Threat Model](docs/THREAT_MODEL.md)
+- [Operational Runbook](docs/RUNBOOK.md)
+- [Project Status & Audit](docs/PROJECT_STATUS.md)
