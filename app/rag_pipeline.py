@@ -16,14 +16,23 @@ from .vector_store import create_vector_store
 logger = get_logger("rag.pipeline")
 
 
-def ask_question(question: str, top_k: int | None = None) -> dict[str, Any]:
+def ask_question(
+    question: str,
+    top_k: int | None = None,
+    *,
+    model_name: str | None = None,
+    temperature: float | None = None,
+    retrieval_strategy: str | None = None,
+) -> dict[str, Any]:
     """Route a question through normal conversation or the full RAG pipeline."""
     settings = get_settings()
     resolved_top_k = top_k if top_k is not None else settings.top_k
+    resolved_model = model_name or settings.llm_model
+    resolved_strategy = retrieval_strategy or settings.retrieval_strategy
     tracer = RequestTracer(logger=logger)
 
     with tracer.stage("classification") as meta:
-        route = classify_question(question)
+        route = classify_question(question, model_name=resolved_model)
         meta["route"] = route
 
     if route == "CHAT":
@@ -69,8 +78,8 @@ Answer:"""
         if settings.rerank_enabled
         else resolved_top_k
     )
-    with tracer.stage("retrieval", {"top_k": candidate_k, "strategy": settings.retrieval_strategy}) as meta:
-        candidates = retrieve_documents(question, collection, top_k=candidate_k)
+    with tracer.stage("retrieval", {"top_k": candidate_k, "strategy": resolved_strategy}) as meta:
+        candidates = retrieve_documents(question, collection, top_k=candidate_k, strategy=resolved_strategy)
         meta["retrieved_count"] = len(candidates)
 
     if settings.rerank_enabled:
@@ -93,7 +102,7 @@ Answer:"""
         meta["prompt_chars"] = len(prompt)
 
     with tracer.stage("generation", {"route": "DOCUMENT"}):
-        answer = generate_answer(prompt)
+        answer = generate_answer(prompt, model_name=resolved_model, temperature=temperature)
 
     with tracer.stage("citation_verification") as meta:
         citation_report = verify_citations(answer, context_sources)

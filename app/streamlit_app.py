@@ -45,6 +45,11 @@ page = st.sidebar.radio(
     ],
 )
 
+with st.sidebar.expander("Model & Retrieval Config", expanded=False):
+    selected_model = st.text_input("Ollama Model", value=settings.llm_model)
+    selected_temp = st.slider("Temperature", 0.0, 1.0, float(settings.llm_temperature), 0.05)
+    selected_strategy = st.selectbox("Retrieval Strategy", ["hybrid", "dense", "sparse"])
+
 if page == "RAG Chat & Citations":
     st.header("RAG Chat & Verifiable Citations")
     col_cfg1, col_cfg2, col_cfg3 = st.columns([2, 1, 1])
@@ -67,7 +72,13 @@ if page == "RAG Chat & Citations":
             if use_conv:
                 result = chat_with_rag(question, session_id=st.session_state.session_id, top_k=top_k)
             else:
-                result = ask_question(question, top_k=top_k)
+                result = ask_question(
+                    question,
+                    top_k=top_k,
+                    model_name=selected_model,
+                    temperature=selected_temp,
+                    retrieval_strategy=selected_strategy,
+                )
 
         st.session_state.recent_traces.insert(0, result)
         with st.chat_message("assistant"):

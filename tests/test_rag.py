@@ -6,8 +6,8 @@ from app.rag_pipeline import ask_question
 
 
 def test_ask_question_chat_route(monkeypatch):
-    monkeypatch.setattr("app.rag_pipeline.classify_question", lambda q: "CHAT")
-    monkeypatch.setattr("app.rag_pipeline.generate_answer", lambda p: "Hello! How can I help?")
+    monkeypatch.setattr("app.rag_pipeline.classify_question", lambda q, **kw: "CHAT")
+    monkeypatch.setattr("app.rag_pipeline.generate_answer", lambda p, **kw: "Hello! How can I help?")
 
     res = ask_question("Hello")
     assert res["route"] == "CHAT"
@@ -19,15 +19,15 @@ def test_ask_question_chat_route(monkeypatch):
 
 
 def test_ask_question_document_route(monkeypatch):
-    monkeypatch.setattr("app.rag_pipeline.classify_question", lambda q: "DOCUMENT")
+    monkeypatch.setattr("app.rag_pipeline.classify_question", lambda q, **kw: "DOCUMENT")
     monkeypatch.setattr("app.rag_pipeline.create_vector_store", lambda: object())
     monkeypatch.setattr(
         "app.rag_pipeline.retrieve_documents",
-        lambda q, c, top_k: [
+        lambda q, c, top_k=3, **kw: [
             {"chunk": "XP uses pair programming.", "metadata": {"source": "m3.pdf", "doc_id": "d3", "chunk_id": 0}, "distance": 0.25}
         ],
     )
-    monkeypatch.setattr("app.rag_pipeline.generate_answer", lambda p: "XP uses pair programming [1].")
+    monkeypatch.setattr("app.rag_pipeline.generate_answer", lambda p, **kw: "XP uses pair programming [1].")
 
     res = ask_question("What does XP use?", top_k=3)
     assert res["route"] == "DOCUMENT"
