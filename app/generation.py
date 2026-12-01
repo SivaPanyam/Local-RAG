@@ -1,38 +1,80 @@
+"""Local LLM generation and query routing via Ollama."""
+
+import time
+from functools import lru_cache
+from typing import Any, Literal
+
 import requests
+
+from .core.config import get_settings
+from .core.exceptions import GenerationError
+from .core.observability import get_logger
+
+logger = get_logger("rag.generation")
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "llama3.2:latest"
 
 
-def generate_answer(prompt):
-    response = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": MODEL_NAME,
+@lru_cache(maxsize=1)
+def _get_session() -> requests.Session:
+    return requests.Session()
+
+
+def _post_ollama(payload: dict[str, Any]) -> dict[str, Any]:
+    settings = get_settings()
+    url = settings.ollama_generate_url
+    session = _get_session()
+    last_exc: Exception | None = None
+
+    for attempt in range(settings.llm_max_retries + 1):
+        try:
+            response = session.post(
+                url,
+                json=payload,
+                timeout=settings.llm_timeout_seconds,
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as exc:
+            last_exc = exc
+            if attempt < settings.llm_max_retries:
+                backoff = 0.5 * (2**attempt)
+                logger.warning(
+                    "Ollama request failed, retrying",
+                    extra={"extra_data": {"attempt": attempt + 1, "backoff_s": backoff}},
+                )
+                time.sleep(backoff)
+
+    raise GenerationError(
+        f"Ollama request failed after {settings.llm_max_retries + 1} attempts: {last_exc}",
+        details={"url": url, "model": payload.get("model")},
+    ) from last_exc
+
+
+def generate_answer(
+    prompt: str,
+    model_name: str | None = None,
+    temperature: float | None = None,
+) -> str:
+    """Generate a completion from the configured local Ollama model."""
+    settings = get_settings()
+    data = _post_ollama(
+        {
+            "model": model_name or settings.llm_model,
             "prompt": prompt,
             "stream": False,
             "options": {
-                "temperature": 0.1,
+                "temperature": temperature if temperature is not None else settings.llm_temperature,
             },
-        },
-        timeout=120,
+        }
     )
-
-    response.raise_for_status()
-
-    data = response.json()
-
-    return data["response"].strip()
+    return data.get("response", "").strip()
 
 
-def classify_question(question):
-    """
-    Use the local Ollama model to determine whether
-    a question requires document retrieval.
-
-    Returns:
-        "DOCUMENT" or "CHAT"
-    """
+def classify_question(question: str, model_name: str | None = None) -> Literal["DOCUMENT", "CHAT"]:
+    """Use the local Ollama model to route a question to DOCUMENT or CHAT."""
+    settings = get_settings()
 
     prompt = f"""You are a query router for a local RAG system.
 
@@ -79,26 +121,16 @@ User: {question}
 
 Classification:"""
 
-    response = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": MODEL_NAME,
+    data = _post_ollama(
+        {
+            "model": model_name or settings.llm_model,
             "prompt": prompt,
             "stream": False,
-            "options": {
-                "temperature": 0,
-            },
-        },
-        timeout=120,
+            "options": {"temperature": 0},
+        }
     )
 
-    response.raise_for_status()
-
-    data = response.json()
-
-    classification = data["response"].strip().upper()
-
-    if "DOCUMENT" in classification:
-        return "DOCUMENT"
-
-    return "CHAT"
+    classification = data.get("response", "").strip().upper()
+    if "CHAT" in classification and "DOCUMENT" not in classification:
+        return "CHAT"
+    return "DOCUMENT"

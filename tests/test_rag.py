@@ -1,22 +1,46 @@
+"""Unit and integration tests for the end-to-end RAG pipeline."""
+
+import pytest
+
 from app.rag_pipeline import ask_question
 
 
-question = "What does RAG stand for?"
+def test_ask_question_chat_route(monkeypatch):
+    monkeypatch.setattr("app.rag_pipeline.classify_question", lambda q: "CHAT")
+    monkeypatch.setattr("app.rag_pipeline.generate_answer", lambda p: "Hello! How can I help?")
 
-result = ask_question(
-    question,
-    top_k=3,
-)
+    res = ask_question("Hello")
+    assert res["route"] == "CHAT"
+    assert res["sources"] == []
+    assert res["answer"] == "Hello! How can I help?"
+    assert len(res["trace_id"]) == 32
+    assert [s["stage"] for s in res["stages"]] == ["classification", "generation"]
 
-print("\nANSWER")
-print("=" * 60)
-print(result["answer"])
 
-print("\nSOURCES")
-print("=" * 60)
+def test_ask_question_document_route(monkeypatch):
+    monkeypatch.setattr("app.rag_pipeline.classify_question", lambda q: "DOCUMENT")
+    monkeypatch.setattr("app.rag_pipeline.create_vector_store", lambda: object())
+    monkeypatch.setattr(
+        "app.rag_pipeline.retrieve_documents",
+        lambda q, c, top_k: [{"chunk": "XP uses pair programming.", "metadata": {"source": "m3.pdf"}, "distance": 0.25}],
+    )
+    monkeypatch.setattr("app.rag_pipeline.generate_answer", lambda p: "XP uses pair programming.")
 
-for source in result["sources"]:
-    print(f"Source: {source['metadata'].get('source')}")
-    print(f"Distance: {source['distance']}")
-    print(f"Chunk: {source['chunk']}")
-    print()
+    res = ask_question("What does XP use?", top_k=3)
+    assert res["route"] == "DOCUMENT"
+    assert len(res["sources"]) == 1
+    assert [s["stage"] for s in res["stages"]] == [
+        "classification",
+        "vector_store",
+        "retrieval",
+        "prompt_construction",
+        "generation",
+    ]
+
+
+@pytest.mark.integration
+def test_live_rag_pipeline():
+    res = ask_question("What is Extreme Programming (XP)?", top_k=3)
+    assert res["route"] == "DOCUMENT"
+    assert len(res["answer"]) > 0
+    assert len(res["sources"]) > 0

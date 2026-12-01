@@ -3,20 +3,13 @@ from pathlib import Path
 
 import streamlit as st
 
-
-# --------------------------------------------------
-# Project path
-# --------------------------------------------------
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-
-from app.indexing import process_documents
-from app.rag_pipeline import ask_question
-
+from app.indexing import process_documents  # noqa: E402
+from app.rag_pipeline import ask_question  # noqa: E402
 
 # --------------------------------------------------
 # Page configuration
@@ -269,10 +262,7 @@ if process_button:
             completed_stages=completed_stages,
         )
 
-        if total > 0:
-            progress_value = current / total
-        else:
-            progress_value = 0
+        progress_value = current / total if total > 0 else 0
 
         progress_placeholder.progress(
             progress_value,

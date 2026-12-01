@@ -1,32 +1,55 @@
-from app.vector_store import create_vector_store
+"""Unit and integration tests for retrieval."""
+
+import pytest
+
 from app.retrieval import retrieve_documents
 
 
-collection = create_vector_store()
+class _FakeCollection:
+    def __init__(self, count_val: int, query_result=None):
+        self._count = count_val
+        self._query_result = query_result or {"documents": [[]], "metadatas": [[]], "distances": [[]]}
+        self.last_n_results = None
 
-questions = [
-    "What does RAG stand for?",
-    "How many dimensions does the embedding model produce?",
-    "What is the purpose of the vector database?",
-]
+    def count(self) -> int:
+        return self._count
+
+    def query(self, query_embeddings, n_results):
+        self.last_n_results = n_results
+        return self._query_result
 
 
-for question in questions:
-    print()
-    print("=" * 70)
-    print(f"QUESTION: {question}")
-    print("=" * 70)
+def test_retrieve_empty_question_returns_empty():
+    assert retrieve_documents("   ", _FakeCollection(5)) == []
 
-    results = retrieve_documents(
-        question,
-        collection,
-        top_k=2,
+
+def test_retrieve_empty_collection_returns_empty():
+    assert retrieve_documents("What is XP?", _FakeCollection(0)) == []
+
+
+def test_retrieve_clamps_top_k_and_formats_results(monkeypatch):
+    fake_col = _FakeCollection(
+        count_val=2,
+        query_result={
+            "documents": [["chunk A", "chunk B"]],
+            "metadatas": [[{"source": "a.pdf"}, {"source": "b.pdf"}]],
+            "distances": [[0.2, 0.4]],
+        },
     )
+    monkeypatch.setattr("app.retrieval.create_embedding_model", lambda: object())
+    monkeypatch.setattr("app.retrieval.create_embeddings", lambda texts, model: [[0.1, 0.2]])
 
-    for i, result in enumerate(results, start=1):
-        print()
-        print(f"RESULT {i}")
-        print(f"Source: {result['metadata'].get('source')}")
-        print(f"Chunk ID: {result['metadata'].get('chunk_id')}")
-        print(f"Distance: {result['distance']}")
-        print(f"Chunk: {result['chunk'][:500]}")
+    results = retrieve_documents("What is XP?", fake_col, top_k=5)
+    assert fake_col.last_n_results == 2
+    assert len(results) == 2
+    assert results[0]["chunk"] == "chunk A"
+    assert results[0]["distance"] == 0.2
+
+
+@pytest.mark.integration
+def test_live_retrieval():
+    from app.vector_store import create_vector_store
+
+    collection = create_vector_store()
+    results = retrieve_documents("What is Extreme Programming?", collection, top_k=2)
+    assert len(results) > 0

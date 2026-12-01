@@ -1,16 +1,52 @@
-from app.generation import generate_answer
+"""Unit and integration tests for LLM generation and routing."""
+
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+
+from app.core.exceptions import GenerationError
+from app.generation import classify_question, generate_answer
 
 
-prompt = """You are a helpful assistant.
+def test_generate_answer_success(monkeypatch):
+    mock_resp = MagicMock()
+    mock_resp.json.return_value = {"response": "  XP is agile.  "}
+    mock_session = MagicMock()
+    mock_session.post.return_value = mock_resp
 
-Answer this question in one sentence:
-
-What does RAG stand for?
-
-Answer:"""
+    monkeypatch.setattr("app.generation._get_session", lambda: mock_session)
+    assert generate_answer("Hello") == "XP is agile."
 
 
-answer = generate_answer(prompt)
+def test_classify_question_routes_chat_vs_document(monkeypatch):
+    mock_resp = MagicMock()
+    mock_session = MagicMock()
+    mock_session.post.return_value = mock_resp
+    monkeypatch.setattr("app.generation._get_session", lambda: mock_session)
 
-print("Answer:")
-print(answer)
+    mock_resp.json.return_value = {"response": "CHAT"}
+    assert classify_question("Hi there") == "CHAT"
+
+    mock_resp.json.return_value = {"response": "DOCUMENT"}
+    assert classify_question("Explain XP") == "DOCUMENT"
+
+    # Ambiguous / malformed response fails safe to DOCUMENT
+    mock_resp.json.return_value = {"response": "UNSURE"}
+    assert classify_question("What is FDD?") == "DOCUMENT"
+
+
+def test_post_ollama_retries_then_raises_generation_error(monkeypatch):
+    mock_session = MagicMock()
+    mock_session.post.side_effect = requests.ConnectionError("connection refused")
+    monkeypatch.setattr("app.generation._get_session", lambda: mock_session)
+    monkeypatch.setattr("app.generation.time.sleep", lambda _: None)
+
+    with pytest.raises(GenerationError):
+        generate_answer("Hello")
+
+
+@pytest.mark.integration
+def test_live_generation():
+    answer = generate_answer("Answer in one short sentence: What does RAG stand for?")
+    assert len(answer) > 0

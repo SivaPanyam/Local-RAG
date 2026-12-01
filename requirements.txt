@@ -12,8 +12,14 @@ onnxruntime-gpu
 # Vector database
 chromadb
 
-# HTTP requests
+# HTTP requests & configuration
 requests
+pydantic
+pydantic-settings
 
 # Web UI
 streamlit
+
+# Testing & linting
+pytest
+ruff

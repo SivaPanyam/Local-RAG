@@ -1,24 +1,29 @@
-from .vector_store import create_vector_store
-from .retrieval import retrieve_documents
+"""End-to-end RAG query pipeline with request-level tracing."""
+
+from typing import Any
+
+from .core.config import get_settings
+from .core.observability import RequestTracer, get_logger
+from .generation import classify_question, generate_answer
 from .prompt import build_prompt
-from .generation import generate_answer, classify_question
+from .retrieval import retrieve_documents
+from .vector_store import create_vector_store
+
+logger = get_logger("rag.pipeline")
 
 
-def ask_question(question, top_k=3):
-    """
-    Route a question through either normal conversation
-    or the RAG pipeline.
-    """
+def ask_question(question: str, top_k: int | None = None) -> dict[str, Any]:
+    """Route a question through normal conversation or the RAG pipeline."""
+    settings = get_settings()
+    resolved_top_k = top_k if top_k is not None else settings.top_k
+    tracer = RequestTracer(logger=logger)
 
-    route = classify_question(question)
-
-    # --------------------------------------------------
-    # Normal conversation
-    # --------------------------------------------------
+    with tracer.stage("classification") as meta:
+        route = classify_question(question)
+        meta["route"] = route
 
     if route == "CHAT":
-
-        prompt = f"""You are a helpful local AI assistant.
+        chat_prompt = f"""You are a helpful local AI assistant.
 
 Respond naturally and briefly to the user's message.
 
@@ -28,36 +33,41 @@ User:
 {question}
 
 Answer:"""
-
-        answer = generate_answer(prompt)
+        with tracer.stage("generation", {"route": "CHAT"}):
+            answer = generate_answer(chat_prompt)
 
         return {
+            "request_id": tracer.request_id,
+            "trace_id": tracer.trace_id,
             "answer": answer,
             "sources": [],
             "route": "CHAT",
+            "model": settings.llm_model,
+            "latency_ms": tracer.total_latency_ms,
+            "stages": [s.model_dump() for s in tracer.stages],
         }
 
-    # --------------------------------------------------
-    # Document question
-    # --------------------------------------------------
+    with tracer.stage("vector_store"):
+        collection = create_vector_store()
 
-    collection = create_vector_store()
+    with tracer.stage("retrieval", {"top_k": resolved_top_k}) as meta:
+        retrieved_documents = retrieve_documents(question, collection, top_k=resolved_top_k)
+        meta["retrieved_count"] = len(retrieved_documents)
 
-    retrieved_documents = retrieve_documents(
-        question,
-        collection,
-        top_k=top_k,
-    )
+    with tracer.stage("prompt_construction") as meta:
+        prompt = build_prompt(question, retrieved_documents)
+        meta["prompt_chars"] = len(prompt)
 
-    prompt = build_prompt(
-        question,
-        retrieved_documents,
-    )
-
-    answer = generate_answer(prompt)
+    with tracer.stage("generation", {"route": "DOCUMENT"}):
+        answer = generate_answer(prompt)
 
     return {
+        "request_id": tracer.request_id,
+        "trace_id": tracer.trace_id,
         "answer": answer,
         "sources": retrieved_documents,
         "route": "DOCUMENT",
+        "model": settings.llm_model,
+        "latency_ms": tracer.total_latency_ms,
+        "stages": [s.model_dump() for s in tracer.stages],
     }
