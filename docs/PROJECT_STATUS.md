@@ -1,8 +1,8 @@
 # RAG Learning Lab — Project Status & Repository Audit
 
 **Last Updated:** 2026-12-01  
-**Current Phase:** Phases 9, 10, 12, 13 (Reranking, Context Engineering, Citations & Heuristic Reliability) — **COMPLETED**  
-**Next Phase:** Phase 14 (Conversational RAG) & Phase 19 (FastAPI Backend)
+**Current Phase:** Phases 14, 17, 19 (Conversational RAG, Experiment Tracking, FastAPI Backend) — **COMPLETED**  
+**Next Phase:** Phase 20 (CI Pipeline), Phase 22 (Docker & Ops), Phase 23–24 (Complete Streamlit App + 17 Interactive RAG Learning Labs)
 
 ### Retrieval Benchmark Comparison (`eval/datasets/bcs506_v1.json`, `top_k=3`, 2026-12-01)
 | Strategy | Precision@3 | Recall@3 | HitRate@3 | MRR | NDCG@3 | EvidenceHit | p50 (ms) |

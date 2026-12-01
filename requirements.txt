@@ -17,7 +17,9 @@ requests
 pydantic
 pydantic-settings
 
-# Web UI
+# Backend API & Web UI
+fastapi
+uvicorn
 streamlit
 
 # Testing & linting

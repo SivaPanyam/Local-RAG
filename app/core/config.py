@@ -25,7 +25,10 @@ class Settings(BaseSettings):
     watch_folder: Path = Path("./watch_folder")
     db_path: Path = Path("./chroma_db")
     registry_path: Path = Path("./chroma_db/document_registry.sqlite")
+    conversations_db_path: Path = Path("./chroma_db/conversations.sqlite")
+    experiments_db_path: Path = Path("./chroma_db/experiments.sqlite")
     collection_name: str = "rag_documents"
+    max_history_turns: int = Field(default=6, ge=1, le=50)
 
     # Ingestion limits
     max_file_size_mb: int = Field(default=50, ge=1, le=500)
