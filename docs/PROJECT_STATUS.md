@@ -1,8 +1,8 @@
 # RAG Learning Lab — Project Status & Repository Audit
 
 **Last Updated:** 2026-12-01  
-**Current Phase:** Phase 3 (Advanced Chunking Engine) & Phase 7 (Hybrid BM25 + Dense Retrieval) — **COMPLETED**  
-**Next Phase:** Phase 9 (Local Reranking) & Phase 10 (Context Engineering)
+**Current Phase:** Phases 9, 10, 12, 13 (Reranking, Context Engineering, Citations & Heuristic Reliability) — **COMPLETED**  
+**Next Phase:** Phase 14 (Conversational RAG) & Phase 19 (FastAPI Backend)
 
 ### Retrieval Benchmark Comparison (`eval/datasets/bcs506_v1.json`, `top_k=3`, 2026-12-01)
 | Strategy | Precision@3 | Recall@3 | HitRate@3 | MRR | NDCG@3 | EvidenceHit | p50 (ms) |
@@ -10,6 +10,7 @@
 | `dense` (`bge-small-en-v1.5`) | 0.8519 | 0.9444 | 1.0 | 1.0 | 0.8889 | 0.8889 | 28.88 |
 | `sparse` (Okapi BM25) | 0.9259 | 1.0 | 1.0 | 1.0 | 0.9410 | 1.0 | 94.38 |
 | `hybrid` (RRF `k=60`) | **1.0** | **1.0** | **1.0** | **1.0** | **1.0** | 0.8889 | 100.18 |
+| `hybrid + rerank` (`pool=10`) | 0.9630 | **1.0** | **1.0** | **1.0** | 0.9739 | **1.0** | 102.52 |
 
 ---
 

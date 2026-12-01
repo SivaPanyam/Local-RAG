@@ -40,12 +40,16 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = Field(default=384, ge=1)
 
-    # Retrieval
+    # Retrieval & Reranking & Context
     top_k: int = Field(default=3, ge=1, le=50)
     retrieval_strategy: Literal["dense", "sparse", "hybrid"] = "hybrid"
     rrf_k: int = Field(default=60, ge=1, le=500)
     hybrid_dense_weight: float = Field(default=1.0, ge=0.0, le=10.0)
     hybrid_sparse_weight: float = Field(default=1.0, ge=0.0, le=10.0)
+    rerank_enabled: bool = True
+    rerank_candidate_pool: int = Field(default=10, ge=1, le=100)
+    context_max_tokens: int = Field(default=1500, ge=100, le=16000)
+    context_ordering: Literal["relevance", "lost_in_middle"] = "lost_in_middle"
 
     # Ollama LLM
     ollama_base_url: str = "http://localhost:11434"
