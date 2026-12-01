@@ -238,3 +238,123 @@ def evaluate_retrieval(
         out.write_text(summary.model_dump_json(indent=2), encoding="utf-8")
 
     return summary
+
+
+class EndToEndCaseResult(BaseModel):
+    """Per-case end-to-end RAG generation, citation, and abstention result."""
+
+    case_id: str
+    category: str
+    answerable: bool
+    abstained: bool
+    abstention_correct: bool
+    valid_citations: int
+    invalid_citations: int
+    citation_coverage: float
+    reliability_assessment: str
+    reliability_score: float
+    latency_ms: float
+    answer_preview: str = ""
+
+
+class EndToEndEvalSummary(BaseModel):
+    """Aggregate end-to-end RAG evaluation metrics."""
+
+    dataset_id: str
+    dataset_version: str
+    top_k: int
+    total_cases: int
+    answerable_cases: int
+    unanswerable_cases: int
+    answerable_answered_rate: float
+    abstention_accuracy: float
+    valid_citation_rate: float
+    invalid_citation_rate: float
+    mean_citation_coverage: float
+    p50_latency_ms: float
+    p95_latency_ms: float
+    timestamp: str
+    case_results: list[EndToEndCaseResult] = Field(default_factory=list)
+
+
+def evaluate_end_to_end(
+    dataset_path: str | Path,
+    pipeline_fn: Callable[[str, int], dict[str, Any]] | None = None,
+    top_k: int = 3,
+    output_path: str | Path | None = None,
+) -> EndToEndEvalSummary:
+    """Evaluate full RAG pipeline (answerability, abstention, citations, latency)."""
+    from .citations import is_abstention
+
+    dataset = load_eval_dataset(dataset_path)
+    if pipeline_fn is None:
+        from .rag_pipeline import ask_question
+
+        def _default_pipeline(q: str, k: int) -> dict[str, Any]:
+            return ask_question(q, top_k=k)
+
+        pipeline_fn = _default_pipeline
+
+    case_results: list[EndToEndCaseResult] = []
+    latencies: list[float] = []
+
+    for case in dataset.cases:
+        t0 = time.perf_counter()
+        res = pipeline_fn(case.question, top_k)
+        latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+        latencies.append(latency_ms)
+
+        answer = str(res.get("answer", ""))
+        abstained = is_abstention(answer)
+        abstention_correct = abstained if not case.answerable else (not abstained)
+        valid_cites = len(res.get("citations", []))
+        invalid_cites = len(res.get("invalid_citations", []))
+        coverage = float(res.get("citation_coverage", 0.0))
+        rel = res.get("reliability") or {}
+
+        case_results.append(
+            EndToEndCaseResult(
+                case_id=case.case_id,
+                category=case.category,
+                answerable=case.answerable,
+                abstained=abstained,
+                abstention_correct=abstention_correct,
+                valid_citations=valid_cites,
+                invalid_citations=invalid_cites,
+                citation_coverage=round(coverage, 4),
+                reliability_assessment=str(rel.get("assessment", "unknown")),
+                reliability_score=float(rel.get("score", 0.0)),
+                latency_ms=latency_ms,
+                answer_preview=answer[:180],
+            )
+        )
+
+    ans = [c for c in case_results if c.answerable]
+    unans = [c for c in case_results if not c.answerable]
+    n_ans = len(ans) or 1
+    n_unans = len(unans) or 1
+
+    summary = EndToEndEvalSummary(
+        dataset_id=dataset.dataset_id,
+        dataset_version=dataset.version,
+        top_k=top_k,
+        total_cases=len(case_results),
+        answerable_cases=len(ans),
+        unanswerable_cases=len(unans),
+        answerable_answered_rate=round(sum(1 for c in ans if not c.abstained) / n_ans, 4),
+        abstention_accuracy=round(sum(1 for c in unans if c.abstained) / n_unans, 4),
+        valid_citation_rate=round(sum(1 for c in ans if c.valid_citations > 0) / n_ans, 4),
+        invalid_citation_rate=round(sum(1 for c in case_results if c.invalid_citations > 0) / (len(case_results) or 1), 4),
+        mean_citation_coverage=round(sum(c.citation_coverage for c in ans) / n_ans, 4),
+        p50_latency_ms=round(percentile(latencies, 50), 2),
+        p95_latency_ms=round(percentile(latencies, 95), 2),
+        timestamp=datetime.now(UTC).isoformat(),
+        case_results=case_results,
+    )
+
+    if output_path is not None:
+        out = Path(output_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(summary.model_dump_json(indent=2), encoding="utf-8")
+
+    return summary

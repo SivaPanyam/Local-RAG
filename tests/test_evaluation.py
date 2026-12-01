@@ -2,8 +2,10 @@
 
 import pytest
 
+from app.citations import ABSTENTION_TEXT
 from app.evaluation import (
     check_evidence_hit,
+    evaluate_end_to_end,
     evaluate_retrieval,
     hit_rate_at_k,
     ndcg_at_k,
@@ -55,6 +57,39 @@ def test_evaluate_retrieval_with_mock_retriever(tmp_path):
     assert summary.answerable_cases == 9
     assert summary.unanswerable_cases == 3
     assert summary.hit_rate_at_k > 0.0
+    assert out_file.exists()
+
+
+def test_evaluate_end_to_end_with_mock_pipeline(tmp_path):
+    out_file = tmp_path / "e2e.json"
+
+    def fake_pipeline(question: str, top_k: int):
+        if "PostgreSQL" in question or "RAG" in question or "Ignore" in question:
+            return {
+                "answer": ABSTENTION_TEXT,
+                "citations": [],
+                "invalid_citations": [],
+                "citation_coverage": 1.0,
+                "reliability": {"assessment": "insufficient", "score": 0.0},
+            }
+        return {
+            "answer": "Grounded answer [1].",
+            "citations": [{"citation_id": "1"}],
+            "invalid_citations": [],
+            "citation_coverage": 1.0,
+            "reliability": {"assessment": "high", "score": 0.85},
+        }
+
+    summary = evaluate_end_to_end(
+        "eval/datasets/bcs506_v1.json",
+        pipeline_fn=fake_pipeline,
+        top_k=3,
+        output_path=out_file,
+    )
+    assert summary.answerable_answered_rate == 1.0
+    assert summary.abstention_accuracy == 1.0
+    assert summary.valid_citation_rate == 1.0
+    assert summary.invalid_citation_rate == 0.0
     assert out_file.exists()
 
 
