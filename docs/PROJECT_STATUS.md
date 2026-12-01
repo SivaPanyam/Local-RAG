@@ -12,10 +12,11 @@
 | `hybrid` (RRF `k=60`) | **1.0** | **1.0** | **1.0** | **1.0** | **1.0** | 0.8889 | 100.18 |
 | `hybrid + rerank` (`pool=10`) | 0.9630 | **1.0** | **1.0** | **1.0** | 0.9739 | **1.0** | 102.52 |
 
-### End-to-End Pipeline Evaluation (`eval/reports/e2e_v1.json`, `llama3.2:latest`, 2026-12-01)
-- `abstention_accuracy` (`unans_01`, `unans_02`, `adv_01`): `1.0`
-- `answerable_answered_rate`: `0.8889` | `invalid_citation_rate`: `0.0` | `valid_citation_rate`: `0.2222` | `mean_citation_coverage`: `0.3333`
-- `p50_latency_ms`: `3301.24` ms | `p95_latency_ms`: `9523.96` ms
+### End-to-End Pipeline Evaluation (`llama3.2:latest`, `bcs506_v1.json`, 2026-12-01)
+| Prompt Version | Answered Rate | Abstention Acc | Valid Citation Rate | Invalid Citation Rate | Citation Coverage | p50 (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| `v1` (`e2e_v1.json`, zero-shot) | 0.8889 | 1.0 | 0.2222 | 0.0 | 0.3333 | 3301.24 |
+| `v2` (`e2e_v2.json`, 1-shot citation) | **1.0** | **1.0** | **1.0** | **0.0** | **0.9296** | **2670.24** |
 
 ---
 
