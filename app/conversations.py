@@ -142,6 +142,9 @@ def chat_with_rag(
     session_id: str | None = None,
     top_k: int | None = None,
     store: ConversationStore | None = None,
+    model_name: str | None = None,
+    temperature: float | None = None,
+    retrieval_strategy: str | None = None,
 ) -> dict[str, Any]:
     """Execute a session-isolated conversational RAG turn."""
     conv_store = store or ConversationStore()
@@ -149,7 +152,13 @@ def chat_with_rag(
     history = conv_store.get_history(sid)
 
     standalone_query = reformulate_query(question, history) if history else question
-    result = ask_question(standalone_query, top_k=top_k)
+    result = ask_question(
+        standalone_query,
+        top_k=top_k,
+        model_name=model_name,
+        temperature=temperature,
+        retrieval_strategy=retrieval_strategy,
+    )
 
     conv_store.append_message(sid, "user", question, trace_id=result.get("trace_id"))
     conv_store.append_message(sid, "assistant", result["answer"], trace_id=result.get("trace_id"))

@@ -32,7 +32,7 @@ def test_chat_with_rag_persists_turns(monkeypatch, tmp_path):
     store = ConversationStore(tmp_path / "conv.sqlite")
     monkeypatch.setattr(
         "app.conversations.ask_question",
-        lambda q, top_k=None: {
+        lambda q, top_k=None, **kw: {
             "request_id": "req1",
             "trace_id": "trace1",
             "answer": "XP is agile [1].",

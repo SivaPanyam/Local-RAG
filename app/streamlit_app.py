@@ -70,7 +70,14 @@ if page == "RAG Chat & Citations":
             st.write(question)
         with st.spinner("Running RAG pipeline..."):
             if use_conv:
-                result = chat_with_rag(question, session_id=st.session_state.session_id, top_k=top_k)
+                result = chat_with_rag(
+                    question,
+                    session_id=st.session_state.session_id,
+                    top_k=top_k,
+                    model_name=selected_model,
+                    temperature=selected_temp,
+                    retrieval_strategy=selected_strategy,
+                )
             else:
                 result = ask_question(
                     question,

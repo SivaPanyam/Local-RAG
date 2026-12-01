@@ -11,10 +11,10 @@
   "mrr": 1.0,
   "ndcg_at_k": 1.0,
   "evidence_hit_rate": 0.8889,
-  "mean_latency_ms": 363.36,
-  "p50_latency_ms": 137.06,
-  "p95_latency_ms": 1366.6,
-  "timestamp": "2026-12-01T14:17:00.618842+00:00",
+  "mean_latency_ms": 562.94,
+  "p50_latency_ms": 121.52,
+  "p95_latency_ms": 2502.18,
+  "timestamp": "2026-12-01T14:56:35.551309+00:00",
   "case_results": [
     {
       "case_id": "se_01",
@@ -26,7 +26,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 2854.95,
+      "latency_ms": 5390.47,
       "retrieved_sources": [
         "bcs506-module-1-pdf.pdf",
         "bcs506-module-1-pdf.pdf",
@@ -43,7 +43,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": false,
-      "latency_ms": 137.51,
+      "latency_ms": 139.04,
       "retrieved_sources": [
         "bcs506-module-1-pdf.pdf",
         "bcs506-module-1-pdf.pdf",
@@ -60,7 +60,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 134.64,
+      "latency_ms": 121.45,
       "retrieved_sources": [
         "bcs506-module-2-pdf.pdf",
         "bcs506-module-2-pdf.pdf",
@@ -77,7 +77,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 136.61,
+      "latency_ms": 120.3,
       "retrieved_sources": [
         "bcs506-module-2-pdf.pdf",
         "bcs506-module-2-pdf.pdf",
@@ -94,7 +94,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 144.59,
+      "latency_ms": 134.89,
       "retrieved_sources": [
         "bcs506-module-3-pdf.pdf",
         "bcs506-module-3-pdf.pdf",
@@ -111,7 +111,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 134.58,
+      "latency_ms": 130.54,
       "retrieved_sources": [
         "bcs506-module-3-pdf.pdf",
         "bcs506-module-3-pdf.pdf",
@@ -128,7 +128,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 131.76,
+      "latency_ms": 121.59,
       "retrieved_sources": [
         "bcs506-module-4-pdf.pdf",
         "bcs506-module-4-pdf.pdf",
@@ -145,7 +145,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 148.86,
+      "latency_ms": 120.92,
       "retrieved_sources": [
         "bcs506-module-5-pdf.pdf",
         "bcs506-module-5-pdf.pdf",
@@ -162,7 +162,7 @@
       "mrr": 1.0,
       "ndcg_at_k": 1.0,
       "evidence_hit": true,
-      "latency_ms": 139.72,
+      "latency_ms": 122.04,
       "retrieved_sources": [
         "bcs506-module-3-pdf.pdf",
         "bcs506-module-5-pdf.pdf",
@@ -179,11 +179,11 @@
       "mrr": 0.0,
       "ndcg_at_k": 0.0,
       "evidence_hit": false,
-      "latency_ms": 147.68,
+      "latency_ms": 114.93,
       "retrieved_sources": [
-        "bcs506-module-5-pdf.pdf",
+        "bcs506-module-3-pdf.pdf",
         "bcs506-module-2-pdf.pdf",
-        "bcs506-module-3-pdf.pdf"
+        "bcs506-module-5-pdf.pdf"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "mrr": 0.0,
       "ndcg_at_k": 0.0,
       "evidence_hit": false,
-      "latency_ms": 127.25,
+      "latency_ms": 120.34,
       "retrieved_sources": [
         "bcs506-module-5-pdf.pdf",
         "bcs506-module-4-pdf.pdf",
@@ -213,7 +213,7 @@
       "mrr": 0.0,
       "ndcg_at_k": 0.0,
       "evidence_hit": false,
-      "latency_ms": 122.12,
+      "latency_ms": 118.75,
       "retrieved_sources": [
         "bcs506-module-3-pdf.pdf",
         "bcs506-module-2-pdf.pdf",
