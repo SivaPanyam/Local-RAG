@@ -71,3 +71,25 @@ def test_evaluations_list_and_upload_validation():
     )
     assert bad_upload.status_code == 422
     assert bad_upload.json()["error_code"] == "VALIDATION_ERROR"
+
+
+def test_query_stream_endpoint_contract(monkeypatch):
+    class _FakeVS:
+        collection = object()
+
+    monkeypatch.setattr("app.api.ChromaVectorStore", lambda: _FakeVS())
+    monkeypatch.setattr(
+        "app.api.retrieve_documents",
+        lambda q, c, top_k=3: [
+            {"chunk": "XP uses pair programming.", "metadata": {"source": "m3.pdf", "doc_id": "d3", "chunk_id": 0}, "distance": 0.2}
+        ],
+    )
+    monkeypatch.setattr("app.api.generate_answer_stream", lambda p: iter(["XP uses ", "pair programming [1]."]))
+
+    resp = client.post("/api/v1/query/stream", json={"question": "What does XP use?", "top_k": 3})
+    assert resp.status_code == 200
+    assert "text/event-stream" in resp.headers["content-type"]
+    text = resp.text
+    assert "event: token" in text
+    assert "event: done" in text
+    assert '"citation_id": "1"' in text

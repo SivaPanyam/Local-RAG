@@ -7,17 +7,23 @@ from typing import Any
 
 import requests
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .citations import verify_citations
+from .context import build_context
 from .conversations import ConversationStore, chat_with_rag
 from .core.config import get_settings
 from .core.exceptions import RAGError, ValidationError
+from .core.observability import RequestTracer
 from .evaluation import evaluate_retrieval
 from .experiments import ExperimentTracker
+from .generation import generate_answer_stream
 from .indexing import process_documents
+from .prompt import build_prompt
 from .rag_pipeline import ask_question
 from .registry import DocumentRegistry
+from .reliability import assess_reliability
 from .reranking import rerank_documents
 from .retrieval import RetrievalStrategy, retrieve_documents
 from .vector_store import ChromaVectorStore
@@ -193,6 +199,41 @@ def query_rag(req: QueryRequest) -> dict[str, Any]:
         }
     )
     return result
+
+
+@app.post("/api/v1/query/stream")
+def query_rag_stream(req: QueryRequest) -> StreamingResponse:
+    """Stream grounded RAG tokens followed by a final verified metadata SSE event."""
+    _METRICS["total_requests"] += 1
+    settings = get_settings()
+    tracer = RequestTracer()
+    vs = ChromaVectorStore()
+    pool = max(req.top_k, settings.rerank_candidate_pool) if settings.rerank_enabled else req.top_k
+    candidates = retrieve_documents(req.question, vs.collection, top_k=pool)
+    reranked = rerank_documents(req.question, candidates, top_k=req.top_k) if settings.rerank_enabled else candidates[:req.top_k]
+    context_sources, _ = build_context(reranked, max_tokens=settings.context_max_tokens, ordering=settings.context_ordering)
+    prompt = build_prompt(req.question, context_sources)
+
+    def _event_stream():
+        parts: list[str] = []
+        for token in generate_answer_stream(prompt):
+            parts.append(token)
+            yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
+        full_answer = "".join(parts).strip()
+        citation_report = verify_citations(full_answer, context_sources)
+        reliability = assess_reliability(full_answer, context_sources, citation_report)
+        final_payload = {
+            "request_id": tracer.request_id,
+            "trace_id": tracer.trace_id,
+            "answer": full_answer,
+            "citations": citation_report["citations"],
+            "invalid_citations": citation_report["invalid_citations"],
+            "reliability": reliability,
+            "latency_ms": tracer.total_latency_ms,
+        }
+        yield f"event: done\ndata: {json.dumps(final_payload)}\n\n"
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream")
 
 
 @app.post("/api/v1/chat")

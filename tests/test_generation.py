@@ -6,7 +6,7 @@ import pytest
 import requests
 
 from app.core.exceptions import GenerationError
-from app.generation import classify_question, generate_answer
+from app.generation import classify_question, generate_answer, generate_answer_stream
 
 
 def test_generate_answer_success(monkeypatch):
@@ -44,6 +44,22 @@ def test_post_ollama_retries_then_raises_generation_error(monkeypatch):
 
     with pytest.raises(GenerationError):
         generate_answer("Hello")
+
+
+def test_generate_answer_stream_yields_tokens(monkeypatch):
+    mock_resp = MagicMock()
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = False
+    mock_resp.iter_lines.return_value = [
+        '{"response": "Hello ", "done": false}',
+        '{"response": "world!", "done": true}',
+    ]
+    mock_session = MagicMock()
+    mock_session.post.return_value = mock_resp
+    monkeypatch.setattr("app.generation._get_session", lambda: mock_session)
+
+    tokens = list(generate_answer_stream("Hi"))
+    assert tokens == ["Hello ", "world!"]
 
 
 @pytest.mark.integration

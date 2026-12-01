@@ -1,6 +1,8 @@
 """Local LLM generation and query routing via Ollama."""
 
+import json
 import time
+from collections.abc import Iterator
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -70,6 +72,46 @@ def generate_answer(
         }
     )
     return data.get("response", "").strip()
+
+
+def generate_answer_stream(
+    prompt: str,
+    model_name: str | None = None,
+    temperature: float | None = None,
+) -> Iterator[str]:
+    """Stream completion tokens from the configured local Ollama model."""
+    settings = get_settings()
+    session = _get_session()
+    payload = {
+        "model": model_name or settings.llm_model,
+        "prompt": prompt,
+        "stream": True,
+        "options": {
+            "temperature": temperature if temperature is not None else settings.llm_temperature,
+        },
+    }
+    try:
+        with session.post(
+            settings.ollama_generate_url,
+            json=payload,
+            stream=True,
+            timeout=settings.llm_timeout_seconds,
+        ) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                chunk = json.loads(line)
+                token = chunk.get("response", "")
+                if token:
+                    yield token
+                if chunk.get("done"):
+                    break
+    except requests.RequestException as exc:
+        raise GenerationError(
+            f"Ollama streaming request failed: {exc}",
+            details={"url": settings.ollama_generate_url, "model": payload["model"]},
+        ) from exc
 
 
 def classify_question(question: str, model_name: str | None = None) -> Literal["DOCUMENT", "CHAT"]:

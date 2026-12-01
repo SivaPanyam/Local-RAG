@@ -16,7 +16,8 @@
 | Prompt Version | Answered Rate | Abstention Acc | Valid Citation Rate | Invalid Citation Rate | Citation Coverage | p50 (ms) |
 |---|---:|---:|---:|---:|---:|---:|
 | `v1` (`e2e_v1.json`, zero-shot) | 0.8889 | 1.0 | 0.2222 | 0.0 | 0.3333 | 3301.24 |
-| `v2` (`e2e_v2.json`, 1-shot citation) | **1.0** | **1.0** | **1.0** | **0.0** | **0.9296** | **2670.24** |
+- `p50_latency_ms`: `2670.24` ms | `p95_latency_ms`: `24572.52` ms
+- **FastAPI Live Smoke Test:** `/health/live` (200), `/health/ready` (200, `vector_count=533`, `ollama_reachable=True`), `/metrics` (200, `active_documents=5`), `/api/v1/models` (200), `/api/v1/query/stream` (SSE verified)
 
 ---
 
