@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Chunking
     chunk_size: int = Field(default=800, ge=50, le=10000)
     chunk_overlap: int = Field(default=150, ge=0, le=5000)
+    chunking_strategy: Literal["fixed", "recursive", "sentence", "token", "structure_aware"] = "recursive"
 
     # Embeddings
     embedding_model: str = "BAAI/bge-small-en-v1.5"
@@ -41,6 +42,10 @@ class Settings(BaseSettings):
 
     # Retrieval
     top_k: int = Field(default=3, ge=1, le=50)
+    retrieval_strategy: Literal["dense", "sparse", "hybrid"] = "hybrid"
+    rrf_k: int = Field(default=60, ge=1, le=500)
+    hybrid_dense_weight: float = Field(default=1.0, ge=0.0, le=10.0)
+    hybrid_sparse_weight: float = Field(default=1.0, ge=0.0, le=10.0)
 
     # Ollama LLM
     ollama_base_url: str = "http://localhost:11434"

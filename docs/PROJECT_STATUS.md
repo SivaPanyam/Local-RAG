@@ -1,13 +1,15 @@
 # RAG Learning Lab — Project Status & Repository Audit
 
 **Last Updated:** 2026-12-01  
-**Current Phase:** Early Evaluation Baseline (Phase 16 subset) — **COMPLETED**  
-**Next Phase:** Phase 3 (Advanced Chunking Engine) & Phase 7 (Hybrid BM25 + Dense Retrieval)
+**Current Phase:** Phase 3 (Advanced Chunking Engine) & Phase 7 (Hybrid BM25 + Dense Retrieval) — **COMPLETED**  
+**Next Phase:** Phase 9 (Local Reranking) & Phase 10 (Context Engineering)
 
-### Dense Retrieval Baseline (`eval/datasets/bcs506_v1.json`, `top_k=3`, 2026-12-01)
-- `precision_at_k`: `0.8519` | `recall_at_k`: `0.9444` | `hit_rate_at_k`: `1.0` | `mrr`: `1.0` | `ndcg_at_k`: `0.8889` | `evidence_hit_rate`: `0.8889`
-- `p50_latency_ms`: `25.04` ms | `p95_latency_ms`: `1292.59` ms (cold CUDA ONNX init on query 1) | `mean_latency_ms`: `258.5` ms
-- Report artifact: `eval/reports/baseline_dense_v1.json`
+### Retrieval Benchmark Comparison (`eval/datasets/bcs506_v1.json`, `top_k=3`, 2026-12-01)
+| Strategy | Precision@3 | Recall@3 | HitRate@3 | MRR | NDCG@3 | EvidenceHit | p50 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `dense` (`bge-small-en-v1.5`) | 0.8519 | 0.9444 | 1.0 | 1.0 | 0.8889 | 0.8889 | 28.88 |
+| `sparse` (Okapi BM25) | 0.9259 | 1.0 | 1.0 | 1.0 | 0.9410 | 1.0 | 94.38 |
+| `hybrid` (RRF `k=60`) | **1.0** | **1.0** | **1.0** | **1.0** | **1.0** | 0.8889 | 100.18 |
 
 ---
 
