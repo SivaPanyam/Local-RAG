@@ -1,0 +1,11 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.git/
+chroma_db/
+watch_folder/*
+!watch_folder/.gitkeep
+.env
+.ruff_cache/
+.pytest_cache/
