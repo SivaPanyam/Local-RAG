@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from .citations import verify_citations
-from .context import build_context
+from .context import build_context, expand_neighbor_chunks
 from .core.config import get_settings
 from .core.observability import RequestTracer, get_logger
 from .generation import classify_question, generate_answer, generate_answer_stream
@@ -123,8 +123,13 @@ Answer:"""
         reranked = candidates[:resolved_top_k]
 
     with tracer.stage("context_engineering") as meta:
+        enriched = (
+            expand_neighbor_chunks(reranked, collection)
+            if settings.neighbor_expansion_enabled
+            else reranked
+        )
         context_sources, ctx_stats = build_context(
-            reranked,
+            enriched,
             max_tokens=settings.context_max_tokens,
             ordering=settings.context_ordering,
         )
@@ -237,7 +242,12 @@ def stream_ask_question(
         reranked = candidates[:resolved_top_k]
 
     with tracer.stage("context_engineering") as meta:
-        context_sources, ctx_stats = build_context(reranked, max_tokens=settings.context_max_tokens, ordering=settings.context_ordering)
+        enriched = (
+            expand_neighbor_chunks(reranked, collection)
+            if settings.neighbor_expansion_enabled
+            else reranked
+        )
+        context_sources, ctx_stats = build_context(enriched, max_tokens=settings.context_max_tokens, ordering=settings.context_ordering)
         meta.update(ctx_stats)
 
     with tracer.stage("prompt_construction") as meta:

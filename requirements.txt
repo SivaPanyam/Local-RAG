@@ -1,6 +1,7 @@
-# Document loading
+# Document loading & tables
 langchain-community
 pypdf
+openpyxl
 
 # Text chunking
 langchain-text-splitters

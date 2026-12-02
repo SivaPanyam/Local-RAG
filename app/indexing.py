@@ -1,4 +1,4 @@
-"""Incremental document indexing pipeline orchestration."""
+"""Scalable batched incremental document indexing into ChromaDB and FTS5."""
 
 from collections import defaultdict
 from collections.abc import Callable
@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Any
 
 from .chunking import split_documents
+from .core.config import get_settings
 from .core.observability import RequestTracer, get_logger
 from .embeddings import create_embedding_model, create_embeddings
 from .ingestion import scan_and_load_documents
 from .registry import DocumentRegistry
-from .vector_store import ChromaVectorStore, reset_vector_store
+from .sparse_index import FTS5SparseIndex
+from .vector_store import ChromaVectorStore, build_vector_ids, reset_vector_store
 
 logger = get_logger("rag.indexing")
 
@@ -23,14 +25,18 @@ def process_documents(
     force_rebuild: bool = False,
     registry: DocumentRegistry | None = None,
     vector_store: ChromaVectorStore | None = None,
+    sparse_index: FTS5SparseIndex | None = None,
 ) -> dict[str, Any]:
-    """Scan, validate, chunk, embed, and incrementally index documents."""
+    """Scan, validate, chunk, embed, and batch-index documents incrementally."""
+    settings = get_settings()
     tracer = RequestTracer(logger=logger)
     doc_registry = registry or DocumentRegistry()
+    fts = sparse_index or FTS5SparseIndex()
 
     if force_rebuild:
         reset_vector_store()
         doc_registry.clear()
+        fts.clear()
 
     store = vector_store or ChromaVectorStore()
 
@@ -56,43 +62,47 @@ def process_documents(
     failed_reports = [r for r in reports if r.status == "failed"]
     errors = [f"{r.source_key}: {r.error}" for r in failed_reports]
 
-    # Remove stale vectors for changed or deleted files
     for report in reports:
         if report.status in {"changed", "deleted"}:
             store.delete_by_source(report.source_key)
+            fts.delete_by_source(report.source_key)
         if report.status == "deleted":
             doc_registry.mark_deleted(report.source_key)
 
-    chunks = []
-    embeddings: list[Any] = []
+    total_chunks = 0
+    total_embeddings = 0
 
     if documents:
         with tracer.stage("chunking") as meta:
             update("chunking", 0, 1, "Creating chunks...")
             chunks = split_documents(documents)
-            meta["chunks"] = len(chunks)
-            update("chunking", 1, 1, f"Created {len(chunks)} chunks")
+            total_chunks = len(chunks)
+            meta["chunks"] = total_chunks
+            update("chunking", 1, 1, f"Created {total_chunks} chunks")
+
+        model = create_embedding_model()
+        batch_size = settings.index_batch_size
 
         with tracer.stage("embedding") as meta:
-            model = create_embedding_model()
+            for start in range(0, total_chunks, batch_size):
+                batch_chunks = chunks[start : start + batch_size]
+                batch_embs = create_embeddings(
+                    [c.page_content for c in batch_chunks],
+                    model,
+                )
+                store.upsert_chunks(batch_chunks, batch_embs)
+                fts.upsert_chunks(batch_chunks, build_vector_ids(batch_chunks))
+                total_embeddings += len(batch_embs)
+                update(
+                    "embedding",
+                    total_embeddings,
+                    total_chunks,
+                    f"Embedded & stored {total_embeddings}/{total_chunks} chunks",
+                )
+            meta["embeddings"] = total_embeddings
 
-            def embedding_progress(current: int, total: int) -> None:
-                update("embedding", current, total, f"Generating embeddings... {current}/{total}")
+        update("storing", 1, 1, f"Stored {store.count()} vectors")
 
-            embeddings = create_embeddings(
-                [chunk.page_content for chunk in chunks],
-                model,
-                progress_callback=embedding_progress,
-            )
-            meta["embeddings"] = len(embeddings)
-
-        with tracer.stage("storing") as meta:
-            update("storing", 0, 1, "Storing vectors in ChromaDB...")
-            store.upsert_chunks(chunks, embeddings)
-            meta["vectors"] = store.count()
-            update("storing", 1, 1, f"Stored {meta['vectors']} vectors")
-
-        # Update registry for newly indexed / updated files
         chunks_per_source: dict[str, int] = defaultdict(int)
         for chunk in chunks:
             sk = chunk.metadata.get("source_key")
@@ -116,9 +126,10 @@ def process_documents(
 
     return {
         "documents": len(documents),
-        "chunks": len(chunks),
-        "vectors": len(embeddings),
+        "chunks": total_chunks,
+        "vectors": total_embeddings,
         "total_vectors": store.count(),
+        "fts_vectors": fts.count(),
         "added_files": added_files,
         "updated_files": updated_files,
         "skipped_files": skipped_files,

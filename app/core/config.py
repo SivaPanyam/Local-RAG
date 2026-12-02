@@ -25,14 +25,27 @@ class Settings(BaseSettings):
     watch_folder: Path = Path("./watch_folder")
     db_path: Path = Path("./chroma_db")
     registry_path: Path = Path("./chroma_db/document_registry.sqlite")
+    fts_db_path: Path = Path("./chroma_db/fts_index.sqlite")
     conversations_db_path: Path = Path("./chroma_db/conversations.sqlite")
     experiments_db_path: Path = Path("./chroma_db/experiments.sqlite")
     collection_name: str = "rag_documents"
     max_history_turns: int = Field(default=6, ge=1, le=50)
 
-    # Ingestion limits
-    max_file_size_mb: int = Field(default=50, ge=1, le=500)
-    supported_extensions: tuple[str, ...] = (".pdf", ".txt", ".md", ".csv", ".html", ".htm", ".docx")
+    # Ingestion & scaling limits
+    max_file_size_mb: int = Field(default=100, ge=1, le=1000)
+    index_batch_size: int = Field(default=256, ge=16, le=2048)
+    supported_extensions: tuple[str, ...] = (
+        ".pdf",
+        ".txt",
+        ".md",
+        ".csv",
+        ".html",
+        ".htm",
+        ".docx",
+        ".xlsx",
+        ".pptx",
+        ".json",
+    )
 
     # Chunking
     chunk_size: int = Field(default=800, ge=50, le=10000)
@@ -44,15 +57,16 @@ class Settings(BaseSettings):
     embedding_dim: int = Field(default=384, ge=1)
 
     # Retrieval & Reranking & Context
-    top_k: int = Field(default=3, ge=1, le=50)
+    top_k: int = Field(default=5, ge=1, le=50)
     retrieval_strategy: Literal["dense", "sparse", "hybrid"] = "hybrid"
     rrf_k: int = Field(default=60, ge=1, le=500)
     hybrid_dense_weight: float = Field(default=1.0, ge=0.0, le=10.0)
     hybrid_sparse_weight: float = Field(default=1.0, ge=0.0, le=10.0)
     rerank_enabled: bool = True
-    rerank_candidate_pool: int = Field(default=10, ge=1, le=100)
+    rerank_candidate_pool: int = Field(default=20, ge=1, le=100)
     query_expansion_enabled: bool = False
-    context_max_tokens: int = Field(default=1500, ge=100, le=16000)
+    neighbor_expansion_enabled: bool = True
+    context_max_tokens: int = Field(default=3000, ge=100, le=16000)
     context_ordering: Literal["relevance", "lost_in_middle"] = "lost_in_middle"
 
     # Ollama LLM

@@ -15,6 +15,8 @@ def test_settings_defaults():
     settings = Settings()
     assert settings.chunk_size == 800
     assert settings.chunk_overlap == 150
+    assert settings.top_k == 5
+    assert settings.context_max_tokens == 3000
     assert settings.embedding_dim == 384
     assert settings.ollama_generate_url == "http://localhost:11434/api/generate"
 

@@ -1,12 +1,15 @@
-"""Production document validation, hashing, parsing, and incremental scanning."""
+"""Production document validation, hashing, table-aware parsing, and incremental scanning."""
 
 import csv
 import hashlib
+import json
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 
+from openpyxl import load_workbook
 from pypdf import PdfReader
 
 from .core.config import get_settings
@@ -17,30 +20,87 @@ from .registry import DocumentRegistry
 
 logger = get_logger("rag.ingestion")
 
-SUPPORTED_EXTENSIONS = {".pdf", ".txt", ".md", ".csv", ".html", ".htm", ".docx"}
+SUPPORTED_EXTENSIONS = {
+    ".pdf",
+    ".txt",
+    ".md",
+    ".csv",
+    ".html",
+    ".htm",
+    ".docx",
+    ".xlsx",
+    ".pptx",
+    ".json",
+}
 
 
-class _TextHTMLParser(HTMLParser):
-    """Extract visible text from HTML while ignoring script/style blocks."""
+def _format_markdown_table(rows: list[list[str]]) -> str:
+    """Format a 2D list of cells into a clean Markdown table."""
+    cleaned_rows = [[c.replace("\n", " ").replace("|", "/").strip() for c in row] for row in rows if any(c.strip() for c in row)]
+    if not cleaned_rows:
+        return ""
+    width = max(len(r) for r in cleaned_rows)
+    padded = [r + [""] * (width - len(r)) for r in cleaned_rows]
+    lines = ["| " + " | ".join(padded[0]) + " |", "| " + " | ".join(["---"] * width) + " |"]
+    for row in padded[1:]:
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
+
+
+class _TableAwareHTMLParser(HTMLParser):
+    """Extract visible text and Markdown-formatted tables from HTML."""
 
     def __init__(self) -> None:
         super().__init__()
         self._skip_depth = 0
+        self._in_table = False
+        self._current_row: list[str] = []
+        self._current_cell: list[str] = []
+        self._in_cell = False
+        self._table_rows: list[list[str]] = []
         self._parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs) -> None:
-        if tag.lower() in {"script", "style", "noscript"}:
+        t = tag.lower()
+        if t in {"script", "style", "noscript"}:
             self._skip_depth += 1
+        elif t == "table":
+            self._in_table = True
+            self._table_rows = []
+        elif self._in_table and t == "tr":
+            self._current_row = []
+        elif self._in_table and t in {"td", "th"}:
+            self._in_cell = True
+            self._current_cell = []
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() in {"script", "style", "noscript"} and self._skip_depth > 0:
+        t = tag.lower()
+        if t in {"script", "style", "noscript"} and self._skip_depth > 0:
             self._skip_depth -= 1
+        elif self._in_table and t in {"td", "th"}:
+            self._in_cell = False
+            self._current_row.append(" ".join(self._current_cell).strip())
+        elif self._in_table and t == "tr":
+            if self._current_row:
+                self._table_rows.append(self._current_row)
+            self._current_row = []
+        elif t == "table" and self._in_table:
+            self._in_table = False
+            md = _format_markdown_table(self._table_rows)
+            if md:
+                self._parts.append(md)
+            self._table_rows = []
 
     def handle_data(self, data: str) -> None:
-        if self._skip_depth == 0:
-            text = data.strip()
-            if text:
-                self._parts.append(text)
+        if self._skip_depth > 0:
+            return
+        text = data.strip()
+        if not text:
+            return
+        if self._in_table and self._in_cell:
+            self._current_cell.append(text)
+        elif not self._in_table:
+            self._parts.append(text)
 
     def get_text(self) -> str:
         return "\n".join(self._parts)
@@ -107,15 +167,20 @@ def validate_file(
     if ext == ".pdf":
         if not header.lstrip().startswith(b"%PDF-"):
             raise ValidationError(f"Invalid PDF signature in '{file_path.name}'")
-    elif ext == ".docx":
+    elif ext in {".docx", ".xlsx", ".pptx"}:
         if not header.startswith(b"PK\x03\x04"):
-            raise ValidationError(f"Invalid DOCX/ZIP signature in '{file_path.name}'")
+            raise ValidationError(f"Invalid Office/ZIP signature in '{file_path.name}'")
         try:
             with zipfile.ZipFile(resolved_file) as zf:
-                if "word/document.xml" not in zf.namelist():
+                names = set(zf.namelist())
+                if ext == ".docx" and "word/document.xml" not in names:
                     raise ValidationError(f"Missing word/document.xml in '{file_path.name}'")
+                if ext == ".xlsx" and not any(n.startswith("xl/worksheets/") for n in names):
+                    raise ValidationError(f"Missing xl/worksheets in '{file_path.name}'")
+                if ext == ".pptx" and not any(n.startswith("ppt/slides/slide") for n in names):
+                    raise ValidationError(f"Missing ppt/slides in '{file_path.name}'")
         except zipfile.BadZipFile as exc:
-            raise ValidationError(f"Corrupted DOCX archive '{file_path.name}'") from exc
+            raise ValidationError(f"Corrupted Office archive '{file_path.name}'") from exc
     else:
         if b"\x00" in header:
             raise ValidationError(f"Binary null bytes detected in text file '{file_path.name}'")
@@ -139,22 +204,14 @@ def _parse_text(file_path: Path) -> list[tuple[int | None, str]]:
 
 
 def _parse_csv(file_path: Path) -> list[tuple[int | None, str]]:
-    rows: list[str] = []
     with file_path.open("r", encoding="utf-8", newline="") as fh:
-        reader = csv.reader(fh)
-        headers = next(reader, None)
-        if headers is None:
-            return []
-        for row in reader:
-            pairs = [f"{h}: {v}" for h, v in zip(headers, row, strict=False) if v.strip()]
-            if pairs:
-                rows.append(" | ".join(pairs))
-    text = "\n".join(rows).strip()
-    return [(None, text)] if text else []
+        rows = [list(r) for r in csv.reader(fh)]
+    md = _format_markdown_table(rows)
+    return [(None, md)] if md else []
 
 
 def _parse_html(file_path: Path) -> list[tuple[int | None, str]]:
-    parser = _TextHTMLParser()
+    parser = _TableAwareHTMLParser()
     parser.feed(file_path.read_text(encoding="utf-8"))
     text = parser.get_text().strip()
     return [(None, text)] if text else []
@@ -164,19 +221,82 @@ def _parse_docx(file_path: Path) -> list[tuple[int | None, str]]:
     with zipfile.ZipFile(file_path) as zf:
         xml_bytes = zf.read("word/document.xml")
     root = ET.fromstring(xml_bytes)
-    paragraphs: list[str] = []
-    for p_elem in root.iter():
-        if p_elem.tag.endswith("}p"):
-            texts = [t.text for t in p_elem.iter() if t.tag.endswith("}t") and t.text]
+    parts: list[str] = []
+
+    body = next((el for el in root.iter() if el.tag.endswith("}body")), root)
+    for child in body:
+        if child.tag.endswith("}p"):
+            texts = [t.text for t in child.iter() if t.tag.endswith("}t") and t.text]
             line = "".join(texts).strip()
             if line:
-                paragraphs.append(line)
-    text = "\n".join(paragraphs).strip()
+                parts.append(line)
+        elif child.tag.endswith("}tbl"):
+            table_rows: list[list[str]] = []
+            for tr in child:
+                if tr.tag.endswith("}tr"):
+                    row_cells: list[str] = []
+                    for tc in tr:
+                        if tc.tag.endswith("}tc"):
+                            cell_txt = " ".join(
+                                t.text for t in tc.iter() if t.tag.endswith("}t") and t.text
+                            ).strip()
+                            row_cells.append(cell_txt)
+                    if row_cells:
+                        table_rows.append(row_cells)
+            md = _format_markdown_table(table_rows)
+            if md:
+                parts.append(md)
+
+    text = "\n".join(parts).strip()
     return [(None, text)] if text else []
 
 
+def _parse_xlsx(file_path: Path) -> list[tuple[int | None, str]]:
+    wb = load_workbook(filename=file_path, read_only=True, data_only=True)
+    sections: list[tuple[int | None, str]] = []
+    try:
+        for sheet_idx, sheet_name in enumerate(wb.sheetnames, start=1):
+            ws = wb[sheet_name]
+            rows = [
+                ["" if cell is None else str(cell) for cell in row]
+                for row in ws.iter_rows(values_only=True)
+            ]
+            md = _format_markdown_table(rows)
+            if md:
+                sections.append((sheet_idx, f"## Sheet: {sheet_name}\n{md}"))
+    finally:
+        wb.close()
+    return sections
+
+
+def _parse_pptx(file_path: Path) -> list[tuple[int | None, str]]:
+    slides: list[tuple[int | None, str]] = []
+    with zipfile.ZipFile(file_path) as zf:
+        slide_names = sorted(
+            (n for n in zf.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+            key=lambda n: int(re.search(r"(\d+)", Path(n).stem).group(1)),
+        )
+        for idx, sname in enumerate(slide_names, start=1):
+            root = ET.fromstring(zf.read(sname))
+            texts = [t.text.strip() for t in root.iter() if t.tag.endswith("}t") and t.text and t.text.strip()]
+            if texts:
+                slides.append((idx, "\n".join(texts)))
+    return slides
+
+
+def _parse_json(file_path: Path) -> list[tuple[int | None, str]]:
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+    if isinstance(data, list) and data and all(isinstance(x, dict) for x in data):
+        headers = list(dict.fromkeys(k for row in data for k in row))
+        rows = [headers] + [[str(row.get(h, "")) for h in headers] for row in data]
+        md = _format_markdown_table(rows)
+        return [(None, md)] if md else []
+    formatted = json.dumps(data, indent=2, ensure_ascii=False)
+    return [(None, formatted)] if formatted.strip() else []
+
+
 def parse_file(file_path: Path) -> list[tuple[int | None, str]]:
-    """Parse a validated file into (page_number_or_None, text) tuples."""
+    """Parse a validated file into (page_or_section_number, text) tuples."""
     ext = file_path.suffix.lower()
     if ext == ".pdf":
         return _parse_pdf(file_path)
@@ -188,6 +308,12 @@ def parse_file(file_path: Path) -> list[tuple[int | None, str]]:
         return _parse_html(file_path)
     if ext == ".docx":
         return _parse_docx(file_path)
+    if ext == ".xlsx":
+        return _parse_xlsx(file_path)
+    if ext == ".pptx":
+        return _parse_pptx(file_path)
+    if ext == ".json":
+        return _parse_json(file_path)
     raise IngestionError(f"No parser registered for extension '{ext}'")
 
 

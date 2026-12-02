@@ -38,7 +38,7 @@ def _get_client(db_path: str) -> chromadb.PersistentClient:
     return chromadb.PersistentClient(path=db_path)
 
 
-def _build_vector_id(chunk: Any, index: int) -> str:
+def build_vector_id(chunk: Any, index: int) -> str:
     meta = getattr(chunk, "metadata", {}) or {}
     doc_id = meta.get("doc_id")
     version = meta.get("version", 1)
@@ -46,6 +46,10 @@ def _build_vector_id(chunk: Any, index: int) -> str:
     if doc_id:
         return f"{doc_id}_v{version}_chunk_{chunk_id}"
     return f"{meta.get('source', 'unknown')}_chunk_{chunk_id}"
+
+
+def build_vector_ids(chunks: list[Any]) -> list[str]:
+    return [build_vector_id(chunk, i) for i, chunk in enumerate(chunks)]
 
 
 def _build_metadata(chunk: Any, index: int) -> dict[str, Any]:
@@ -189,22 +193,30 @@ def reset_vector_store(
         ) from exc
 
 
-def store_vectors(chunks: list[Any], embeddings: list[Any], collection: Any) -> None:
-    """Upsert document chunks and their embeddings into the collection."""
+def store_vectors(
+    chunks: list[Any],
+    embeddings: list[Any],
+    collection: Any,
+    *,
+    batch_size: int = 500,
+) -> None:
+    """Upsert document chunks and their embeddings into the collection in batches."""
     if not chunks:
         return
 
-    ids = [_build_vector_id(chunk, i) for i, chunk in enumerate(chunks)]
+    ids = build_vector_ids(chunks)
     documents = [chunk.page_content for chunk in chunks]
     metadatas = [_build_metadata(chunk, i) for i, chunk in enumerate(chunks)]
 
     try:
-        collection.upsert(
-            ids=ids,
-            documents=documents,
-            embeddings=embeddings,
-            metadatas=metadatas,
-        )
+        for start in range(0, len(ids), batch_size):
+            end = start + batch_size
+            collection.upsert(
+                ids=ids[start:end],
+                documents=documents[start:end],
+                embeddings=embeddings[start:end],
+                metadatas=metadatas[start:end],
+            )
     except Exception as exc:
         raise VectorStoreError(
             f"Failed to store vectors in ChromaDB: {exc}",

@@ -38,7 +38,8 @@ def test_load_documents_supports_txt_md_csv_html_docx(tmp_path):
     assert len(docs) == 5
     assert "Plain text content" in joined
     assert "# Markdown Title" in joined
-    assert "name: Alice | role: Engineer" in joined
+    assert "| name | role |" in joined
+    assert "| Alice | Engineer |" in joined
     assert "Visible HTML" in joined
     assert "bad()" not in joined
     assert "Hello from DOCX" in joined

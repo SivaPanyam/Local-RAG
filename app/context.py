@@ -66,3 +66,56 @@ def build_context(
         "ordering": ordering,
     }
     return ordered, stats
+
+
+def expand_neighbor_chunks(
+    retrieved_documents: list[dict[str, Any]],
+    collection: Any,
+    *,
+    max_neighbors: int = 4,
+) -> list[dict[str, Any]]:
+    """Fetch adjacent chunks (chunk_id +/- 1) from the same document for richer context."""
+    if not retrieved_documents or not hasattr(collection, "get") or max_neighbors <= 0:
+        return retrieved_documents
+
+    expanded = list(retrieved_documents)
+    seen = {
+        (str((d.get("metadata") or {}).get("doc_id", "")), str((d.get("metadata") or {}).get("chunk_id", "")))
+        for d in expanded
+    }
+    added = 0
+
+    for doc in retrieved_documents[:2]:
+        if added >= max_neighbors:
+            break
+        meta = doc.get("metadata") or {}
+        doc_id = meta.get("doc_id")
+        raw_cid = meta.get("chunk_id")
+        if not doc_id or raw_cid is None:
+            continue
+        try:
+            cid = int(raw_cid)
+        except (TypeError, ValueError):
+            continue
+
+        neighbor_ids = [str(n) for n in (cid - 1, cid + 1) if n >= 0 and (str(doc_id), str(n)) not in seen]
+        if not neighbor_ids:
+            continue
+        try:
+            res = collection.get(
+                where={"$and": [{"doc_id": str(doc_id)}, {"chunk_id": {"$in": neighbor_ids}}]},
+                include=["documents", "metadatas"],
+            )
+            for txt, nmeta in zip(res.get("documents") or [], res.get("metadatas") or [], strict=False):
+                key = (str(nmeta.get("doc_id", "")), str(nmeta.get("chunk_id", "")))
+                if key in seen:
+                    continue
+                seen.add(key)
+                expanded.append({"chunk": txt, "metadata": nmeta, "distance": doc.get("distance", 0.5)})
+                added += 1
+                if added >= max_neighbors:
+                    break
+        except Exception:
+            continue
+
+    return expanded

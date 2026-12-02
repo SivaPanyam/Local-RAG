@@ -8,6 +8,7 @@ from typing import Any, Literal
 from .core.config import get_settings
 from .core.exceptions import RetrievalError
 from .embeddings import create_embedding_model, create_embeddings
+from .sparse_index import FTS5SparseIndex
 
 RetrievalStrategy = Literal["dense", "sparse", "hybrid"]
 
@@ -190,10 +191,16 @@ def retrieve_sparse(
     question: str,
     collection: Any,
     *,
-    top_k: int = 3,
+    top_k: int = 5,
     where: dict[str, Any] | None = None,
+    fts_index: FTS5SparseIndex | None = None,
 ) -> list[dict[str, Any]]:
-    """Retrieve top-K keyword-matching chunks using Okapi BM25."""
+    """Retrieve top-K keyword-matching chunks via persistent SQLite FTS5 or fallback BM25."""
+    if where is None:
+        fts = fts_index or FTS5SparseIndex()
+        if fts.count() > 0:
+            return fts.search(question, top_k=top_k)
+
     if not hasattr(collection, "get"):
         return []
 
