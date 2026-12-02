@@ -18,7 +18,7 @@ curl http://localhost:8000/health/ready
 ```
 
 ## 3. Backup & Restore
-- **Vector Store & Registries:** All persistent state lives in `./chroma_db/` (ChromaDB + `document_registry.sqlite`, `conversations.sqlite`, `experiments.sqlite`).
+- **Vector Store & Registries:** All persistent state lives in `./chroma_db/` (ChromaDB + `document_registry.sqlite`, `fts_index.sqlite`, `conversations.sqlite`, `experiments.sqlite`).
 - **Backup:** Stop writers, then archive `./chroma_db/` and `./watch_folder/`.
 - **Restore / Rebuild:** Restore `./chroma_db/` or run `POST /api/v1/index` with `{"force_rebuild": true}` to rebuild from `./watch_folder/`.
 

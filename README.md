@@ -8,10 +8,10 @@ No paid APIs or cloud subscriptions are required.
 
 ## Key Capabilities
 
-- **Production Document Ingestion (`app/ingestion.py`, `app/registry.py`):** Path-traversal & magic-byte validation, SHA-256 content hashing, SQLite `DocumentRegistry` version tracking, incremental sync (new/changed/duplicate/deleted), per-file failure isolation, and loaders for `.pdf`, `.txt`, `.md`, `.csv`, `.html`, and `.docx`.
+- **Production Document Ingestion (`app/ingestion.py`, `app/registry.py`):** Path-traversal & magic-byte validation, SHA-256 content hashing, SQLite `DocumentRegistry` version tracking, incremental sync (new/changed/duplicate/deleted), per-file failure isolation, and table-aware loaders for `.pdf`, `.txt`, `.md`, `.csv`, `.html`, `.docx`, `.xlsx`, `.pptx`, and `.json`.
 - **Multi-Strategy Chunking Engine (`app/chunking.py`):** `fixed`, `recursive`, `sentence`, `token`, and `structure_aware` (section-preserving) strategies with distribution analytics.
-- **Hybrid Retrieval & Reranking (`app/retrieval.py`, `app/reranking.py`, `app/query_intelligence.py`):** Cached CUDA/CPU FastEmbed (`BAAI/bge-small-en-v1.5`), pure-Python Okapi BM25, weighted Reciprocal Rank Fusion (RRF), optional multi-query expansion, and local lexical+RRF reranking with Jaccard duplicate suppression.
-- **Context, Grounded Generation & Security (`app/context.py`, `app/prompt.py`, `app/generation.py`):** Token-budgeted `lost_in_middle` ordering, `<untrusted_context>` prompt-injection framing, 1-shot inline citation prompting, bounded Ollama retries, and token streaming (`generate_answer_stream`).
+- **1,000+ Document Hybrid Retrieval & Reranking (`app/retrieval.py`, `app/sparse_index.py`, `app/reranking.py`, `app/query_intelligence.py`):** Cached CUDA/CPU FastEmbed (`BAAI/bge-small-en-v1.5`), persistent disk-backed **SQLite FTS5** BM25 index (`chroma_db/fts_index.sqlite`) with O(log N) lookup, batched ChromaDB upserts, weighted Reciprocal Rank Fusion (RRF), optional multi-query expansion, and local lexical+RRF reranking with Jaccard duplicate suppression.
+- **Neighbor-Expanded Context, Grounded Generation & Security (`app/context.py`, `app/prompt.py`, `app/generation.py`):** Adjacent `chunk_id ± 1` neighbor expansion, `3000`-token budget with `lost_in_middle` ordering, `<untrusted_context>` prompt-injection framing, 1-shot inline citation prompting, bounded Ollama retries, and token streaming (`generate_answer_stream`).
 - **Verifiable Citations & Heuristic Reliability (`app/citations.py`, `app/reliability.py`):** Sentence-level `[1]` citation verification, fabricated citation detection, explicit `score_type="heuristic"` reliability assessment, and abstention handling.
 - **Conversational RAG & Experiment Tracking (`app/conversations.py`, `app/experiments.py`):** SQLite session-isolated history, follow-up query reformulation, and reproducible experiment logging (dataset version, config, model versions, git commit, metrics).
 - **Observability & Evaluation (`app/core/observability.py`, `app/evaluation.py`):** Structured JSON logging with secret/prompt redaction, per-stage `RequestTracer` spans, deterministic retrieval metrics (`Precision@K`, `Recall@K`, `MRR`, `NDCG@K`, `EvidenceHit`), and end-to-end abstention/citation evaluation.
@@ -53,6 +53,7 @@ rag/
 │   ├── reliability.py
 │   ├── reranking.py
 │   ├── retrieval.py
+│   ├── sparse_index.py
 │   ├── streamlit_app.py
 │   └── vector_store.py
 ├── docs/
@@ -109,7 +110,8 @@ docker compose up --build -d
 | `dense` (`bge-small-en-v1.5`) | 0.8519 | 0.9444 | 1.0 | 1.0 | 0.8889 | 0.8889 | 28.88 |
 | `sparse` (Okapi BM25) | 0.9259 | 1.0 | 1.0 | 1.0 | 0.9410 | 1.0 | 94.38 |
 | `hybrid` (RRF `k=60`) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 0.8889 | 100.18 |
-| `hybrid + rerank` (`pool=10`) | 0.9630 | 1.0 | 1.0 | 1.0 | 0.9739 | 1.0 | 102.52 |
+| `hybrid + rerank` (`pool=10`, in-mem BM25) | 0.9630 | 1.0 | 1.0 | 1.0 | 0.9739 | 1.0 | 102.52 |
+| `hybrid + rerank` (`pool=20`, SQLite FTS5) | 0.9259 | 1.0 | 1.0 | 1.0 | 0.9479 | 1.0 | 48.83 |
 
 ### End-to-End Pipeline (`llama3.2:latest`)
 
@@ -124,7 +126,7 @@ docker compose up --build -d
 
 ```powershell
 ruff check --no-cache app tests
-pytest -p no:cacheprovider                # 55 deterministic unit & API contract tests
+pytest -p no:cacheprovider                # 58 deterministic unit & API contract tests
 pytest -p no:cacheprovider -m integration # 4 live ChromaDB + FastEmbed + Ollama tests
 ```
 
