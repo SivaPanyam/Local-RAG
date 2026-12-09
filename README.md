@@ -1,7 +1,5 @@
 # RAG Learning Lab
 
-**Interactive GitHub Pages Showcase:** https://sivapanyam.github.io/Local-RAG/ *(auto-deployed from `site/` via `.github/workflows/pages.yml`)*
-
 A local-first, privacy-preserving, enterprise-oriented **Multimodal & Ontology-Grounded RAG** platform, FastAPI service, and 17-module interactive engineering laboratory built with Python 3.12, FastEmbed, ChromaDB, SQLite FTS5, Ollama (`gemma3:1b`, `llama3.2`, `qwen2.5:3b`, `qwen2.5vl:3b`), FastAPI, Altair, and Streamlit.
 
 No paid APIs or cloud subscriptions are required.
@@ -27,9 +25,7 @@ No paid APIs or cloud subscriptions are required.
 
 ```text
 rag/
-├── .github/workflows/
-│   ├── ci.yml
-│   └── pages.yml
+├── .github/workflows/ci.yml
 ├── .streamlit/config.toml
 ├── app/
 │   ├── core/
@@ -76,8 +72,6 @@ rag/
 ├── eval/
 │   ├── datasets/bcs506_v1.json
 │   └── reports/
-├── site/
-│   └── index.html
 ├── tests/
 ├── Dockerfile
 ├── docker-compose.yml
