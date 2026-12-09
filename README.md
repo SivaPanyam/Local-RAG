@@ -1,6 +1,8 @@
 # RAG Learning Lab
 
-A local-first, privacy-preserving, production-oriented **Retrieval-Augmented Generation (RAG)** platform, FastAPI service, and 17-module interactive engineering laboratory built with Python 3.12, FastEmbed, ChromaDB, Okapi BM25, Ollama, FastAPI, Altair, and Streamlit.
+**Interactive GitHub Pages Showcase:** https://sivapanyam.github.io/Local-RAG/ *(auto-deployed from `site/` via `.github/workflows/pages.yml`)*
+
+A local-first, privacy-preserving, enterprise-oriented **Multimodal & Ontology-Grounded RAG** platform, FastAPI service, and 17-module interactive engineering laboratory built with Python 3.12, FastEmbed, ChromaDB, SQLite FTS5, Ollama (`gemma3:1b`, `llama3.2`, `qwen2.5:3b`, `qwen2.5vl:3b`), FastAPI, Altair, and Streamlit.
 
 No paid APIs or cloud subscriptions are required.
 
@@ -25,7 +27,9 @@ No paid APIs or cloud subscriptions are required.
 
 ```text
 rag/
-├── .github/workflows/ci.yml
+├── .github/workflows/
+│   ├── ci.yml
+│   └── pages.yml
 ├── .streamlit/config.toml
 ├── app/
 │   ├── core/
@@ -33,6 +37,11 @@ rag/
 │   │   ├── exceptions.py
 │   │   ├── models.py
 │   │   └── observability.py
+│   ├── ontology/
+│   │   ├── __init__.py
+│   │   ├── extractor.py
+│   │   ├── graph_store.py
+│   │   └── schema.py
 │   ├── ui/
 │   │   ├── learning_labs.py
 │   │   └── visualizations.py
@@ -56,7 +65,8 @@ rag/
 │   ├── retrieval.py
 │   ├── sparse_index.py
 │   ├── streamlit_app.py
-│   └── vector_store.py
+│   ├── vector_store.py
+│   └── vision.py
 ├── docs/
 │   ├── API.md
 │   ├── ARCHITECTURE.md
@@ -66,6 +76,8 @@ rag/
 ├── eval/
 │   ├── datasets/bcs506_v1.json
 │   └── reports/
+├── site/
+│   └── index.html
 ├── tests/
 ├── Dockerfile
 ├── docker-compose.yml
