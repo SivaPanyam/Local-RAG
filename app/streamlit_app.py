@@ -16,6 +16,7 @@ from app.core.config import get_settings  # noqa: E402
 from app.evaluation import evaluate_retrieval  # noqa: E402
 from app.experiments import ExperimentTracker  # noqa: E402
 from app.indexing import process_documents  # noqa: E402
+from app.ontology.graph_store import OntologyGraphStore  # noqa: E402
 from app.rag_pipeline import stream_ask_question  # noqa: E402
 from app.registry import DocumentRegistry  # noqa: E402
 from app.reranking import rerank_documents  # noqa: E402
@@ -44,6 +45,7 @@ page = st.sidebar.radio(
         "RAG Chat & Citations",
         "Knowledge Base & Ingestion",
         "Retrieval Debugger",
+        "Enterprise Ontology & Graph",
         "Evaluation & Experiments",
         "Observability & Health",
         "Interactive Learning Lab",
@@ -75,6 +77,8 @@ def _render_result_details(query_text: str, result: dict) -> None:
             for cite in result["citations"]:
                 page_str = f" (p.{cite['page']})" if cite.get("page") is not None else ""
                 st.markdown(f"**[{cite['citation_id']}] {cite['source']}{page_str}**")
+                if cite.get("modality") == "image" and cite.get("image_path") and Path(cite["image_path"]).is_file():
+                    st.image(cite["image_path"], width=420)
                 highlighted = highlight_evidence_html(query_text, cite["evidence"])
                 st.markdown(f'<div style="font-size:13px;line-height:1.5;opacity:0.9;">{highlighted}</div>', unsafe_allow_html=True)
     elif result.get("sources"):
@@ -199,6 +203,36 @@ elif page == "Retrieval Debugger":
                 for i, r in enumerate(res, 1):
                     st.markdown(f"**#{i}** `{Path(str(r['metadata'].get('source', ''))).name}`")
                     st.markdown(highlight_evidence_html(q, r["chunk"][:180]), unsafe_allow_html=True)
+
+elif page == "Enterprise Ontology & Graph":
+    st.header("Enterprise Ontology & Knowledge Graph")
+    kg = OntologyGraphStore()
+    stats = kg.get_stats()
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Ontology Version", stats["ontology_version"])
+    c2.metric("Canonical Entities", stats["entities"])
+    c3.metric("Knowledge Triples", stats["triples"])
+
+    with st.expander("Ontology Schema (Entity Types, Relations & Aliases)"):
+        st.write("**Entity Types:**", kg.schema.entity_types)
+        st.write("**Relation Types:**", kg.schema.relation_types)
+        st.json(kg.schema.aliases)
+
+    entity_query = st.text_input("Traverse Entity Neighborhood (1–2 Hops)", "Extreme Programming")
+    hops = st.slider("Max Hops", 1, 2, 2)
+    if st.button("Explore Graph", type="primary"):
+        edges = kg.neighbors(entity_query, max_hops=hops)
+        if edges:
+            st.dataframe(edges, use_container_width=True)
+        else:
+            st.info("No graph edges found for this entity yet. Run Incremental Sync / Rebuild to extract triples.")
+
+    st.subheader("Recent Knowledge Graph Triples")
+    triples = kg.list_triples(limit=50)
+    if triples:
+        st.dataframe(triples, use_container_width=True)
+    else:
+        st.info("Knowledge graph is empty. Run indexing to populate ontology triples.")
 
 elif page == "Evaluation & Experiments":
     st.header("Evaluation Dashboard & Experiment Laboratory")

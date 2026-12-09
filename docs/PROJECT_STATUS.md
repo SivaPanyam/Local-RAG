@@ -1,8 +1,8 @@
 # RAG Learning Lab — Project Status & Repository Audit
 
-**Last Updated:** 2026-12-02  
-**Current Phase:** Complete Production Platform (Phases 0–25 + FTS5 1,000+ Doc Scalability, Neighbor Expansion & XLSX/PPTX/JSON/Table Support) — **COMPLETED**  
-**Status:** Verified with 58 deterministic unit/contract tests, 4 live integration tests, Ruff clean, live FastAPI + Streamlit checks, and end-to-end benchmarks.
+**Last Updated:** 2026-12-09  
+**Current Phase:** Enterprise Multimodal + Multi-Model + Ontology GraphRAG — **COMPLETED**  
+**Status:** Verified with 64 deterministic unit/contract tests, 4 live integration tests, Ruff clean, Tri-Index (`533` Chroma + `533` FTS5 + `84` ontology entities / `58` triples), and end-to-end benchmarks.
 
 ### Retrieval Benchmark Comparison (`eval/datasets/bcs506_v1.json`, `top_k=3`, 2026-12-01)
 | Strategy | Precision@3 | Recall@3 | HitRate@3 | MRR | NDCG@3 | EvidenceHit | p50 (ms) |

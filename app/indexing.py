@@ -10,6 +10,8 @@ from .core.config import get_settings
 from .core.observability import RequestTracer, get_logger
 from .embeddings import create_embedding_model, create_embeddings
 from .ingestion import scan_and_load_documents
+from .ontology.extractor import extract_triples_deterministic
+from .ontology.graph_store import OntologyGraphStore
 from .registry import DocumentRegistry
 from .sparse_index import FTS5SparseIndex
 from .vector_store import ChromaVectorStore, build_vector_ids, reset_vector_store
@@ -26,17 +28,20 @@ def process_documents(
     registry: DocumentRegistry | None = None,
     vector_store: ChromaVectorStore | None = None,
     sparse_index: FTS5SparseIndex | None = None,
+    graph_store: OntologyGraphStore | None = None,
 ) -> dict[str, Any]:
     """Scan, validate, chunk, embed, and batch-index documents incrementally."""
     settings = get_settings()
     tracer = RequestTracer(logger=logger)
     doc_registry = registry or DocumentRegistry()
     fts = sparse_index or FTS5SparseIndex()
+    kg = graph_store or OntologyGraphStore()
 
     if force_rebuild:
         reset_vector_store()
         doc_registry.clear()
         fts.clear()
+        kg.clear()
 
     store = vector_store or ChromaVectorStore()
 
@@ -66,6 +71,7 @@ def process_documents(
         if report.status in {"changed", "deleted"}:
             store.delete_by_source(report.source_key)
             fts.delete_by_source(report.source_key)
+            kg.delete_by_source(report.source_key)
         if report.status == "deleted":
             doc_registry.mark_deleted(report.source_key)
 
@@ -92,6 +98,19 @@ def process_documents(
                 )
                 store.upsert_chunks(batch_chunks, batch_embs)
                 fts.upsert_chunks(batch_chunks, build_vector_ids(batch_chunks))
+                if settings.ontology_enabled:
+                    batch_triples = []
+                    for c in batch_chunks:
+                        cmeta = getattr(c, "metadata", {}) or {}
+                        batch_triples.extend(
+                            extract_triples_deterministic(
+                                c.page_content,
+                                source_key=str(cmeta.get("source_key", "")),
+                                doc_id=str(cmeta.get("doc_id", "")),
+                                chunk_id=str(cmeta.get("chunk_id", "")),
+                            )
+                        )
+                    kg.upsert_triples(batch_triples)
                 total_embeddings += len(batch_embs)
                 update(
                     "embedding",
@@ -130,6 +149,7 @@ def process_documents(
         "vectors": total_embeddings,
         "total_vectors": store.count(),
         "fts_vectors": fts.count(),
+        "ontology_stats": kg.get_stats(),
         "added_files": added_files,
         "updated_files": updated_files,
         "skipped_files": skipped_files,

@@ -58,6 +58,8 @@ def verify_citations(
                     "source": meta.get("source_key") or meta.get("source", "unknown"),
                     "page": meta.get("page"),
                     "chunk_id": str(meta.get("chunk_id", "")),
+                    "modality": meta.get("modality", "text"),
+                    "image_path": meta.get("image_path"),
                     "evidence": str(src.get("chunk", ""))[:300],
                 }
             )

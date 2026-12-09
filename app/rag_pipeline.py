@@ -1,6 +1,7 @@
 """End-to-end RAG query pipeline with streaming, multi-query expansion, reranking, citations, and reliability."""
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from .citations import verify_citations
@@ -14,6 +15,7 @@ from .reliability import assess_reliability
 from .reranking import rerank_documents
 from .retrieval import reciprocal_rank_fusion, retrieve_documents
 from .vector_store import create_vector_store
+from .vision import generate_multimodal_answer
 
 logger = get_logger("rag.pipeline")
 
@@ -62,8 +64,10 @@ def ask_question(
     tracer = RequestTracer(logger=logger)
 
     with tracer.stage("classification") as meta:
-        route = classify_question(question, model_name=resolved_model)
+        router = model_name or settings.router_model
+        route = classify_question(question, model_name=router)
         meta["route"] = route
+        meta["router_model"] = router
 
     if route == "CHAT":
         chat_prompt = f"""You are a helpful local AI assistant.
@@ -139,8 +143,20 @@ Answer:"""
         prompt = build_prompt(question, context_sources)
         meta["prompt_chars"] = len(prompt)
 
-    with tracer.stage("generation", {"route": "DOCUMENT"}):
-        answer = generate_answer(prompt, model_name=resolved_model, temperature=temperature)
+    image_paths = [
+        Path(str(src["metadata"]["image_path"]))
+        for src in context_sources
+        if (src.get("metadata") or {}).get("modality") == "image"
+        and (src.get("metadata") or {}).get("image_path")
+        and Path(str(src["metadata"]["image_path"])).is_file()
+    ]
+    used_model = settings.vision_model if (image_paths and settings.multimodal_enabled) else resolved_model
+
+    with tracer.stage("generation", {"route": "DOCUMENT", "model": used_model, "images": len(image_paths)}):
+        if image_paths and settings.multimodal_enabled:
+            answer = generate_multimodal_answer(prompt, image_paths, model_name=used_model, temperature=temperature)
+        else:
+            answer = generate_answer(prompt, model_name=used_model, temperature=temperature)
 
     with tracer.stage("citation_verification") as meta:
         citation_report = verify_citations(answer, context_sources)
@@ -163,7 +179,7 @@ Answer:"""
         "citation_coverage": citation_report["citation_coverage"],
         "reliability": reliability,
         "route": "DOCUMENT",
-        "model": resolved_model,
+        "model": used_model,
         "latency_ms": tracer.total_latency_ms,
         "stages": [s.model_dump() for s in tracer.stages],
     }
@@ -188,8 +204,10 @@ def stream_ask_question(
 
     yield {"type": "stage", "stage": "classification"}
     with tracer.stage("classification") as meta:
-        route = classify_question(question, model_name=resolved_model)
+        router = model_name or settings.router_model
+        route = classify_question(question, model_name=router)
         meta["route"] = route
+        meta["router_model"] = router
 
     if route == "CHAT":
         chat_prompt = (

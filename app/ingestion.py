@@ -17,6 +17,7 @@ from .core.exceptions import IngestionError, ValidationError
 from .core.models import DocumentRecord, IngestionFileReport
 from .core.observability import get_logger
 from .registry import DocumentRegistry
+from .vision import IMAGE_EXTENSIONS, describe_image
 
 logger = get_logger("rag.ingestion")
 
@@ -31,6 +32,10 @@ SUPPORTED_EXTENSIONS = {
     ".xlsx",
     ".pptx",
     ".json",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
 }
 
 
@@ -181,6 +186,13 @@ def validate_file(
                     raise ValidationError(f"Missing ppt/slides in '{file_path.name}'")
         except zipfile.BadZipFile as exc:
             raise ValidationError(f"Corrupted Office archive '{file_path.name}'") from exc
+    elif ext in IMAGE_EXTENSIONS:
+        if ext == ".png" and not header.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValidationError(f"Invalid PNG signature in '{file_path.name}'")
+        if ext in {".jpg", ".jpeg"} and not header.startswith(b"\xff\xd8\xff"):
+            raise ValidationError(f"Invalid JPEG signature in '{file_path.name}'")
+        if ext == ".webp" and not (header.startswith(b"RIFF") and header[8:12] == b"WEBP"):
+            raise ValidationError(f"Invalid WEBP signature in '{file_path.name}'")
     else:
         if b"\x00" in header:
             raise ValidationError(f"Binary null bytes detected in text file '{file_path.name}'")
@@ -295,6 +307,13 @@ def _parse_json(file_path: Path) -> list[tuple[int | None, str]]:
     return [(None, formatted)] if formatted.strip() else []
 
 
+def _parse_image(file_path: Path) -> list[tuple[int | None, str]]:
+    desc = describe_image(file_path)
+    if not desc:
+        return []
+    return [(None, f"[Image: {file_path.name}]\n{desc}")]
+
+
 def parse_file(file_path: Path) -> list[tuple[int | None, str]]:
     """Parse a validated file into (page_or_section_number, text) tuples."""
     ext = file_path.suffix.lower()
@@ -314,6 +333,8 @@ def parse_file(file_path: Path) -> list[tuple[int | None, str]]:
         return _parse_pptx(file_path)
     if ext == ".json":
         return _parse_json(file_path)
+    if ext in IMAGE_EXTENSIONS:
+        return _parse_image(file_path)
     raise IngestionError(f"No parser registered for extension '{ext}'")
 
 
@@ -401,7 +422,10 @@ def scan_and_load_documents(
                     "doc_id": doc_id,
                     "content_hash": content_hash,
                     "version": version,
+                    "modality": "image" if file_path.suffix.lower() in IMAGE_EXTENSIONS else "text",
                 }
+                if file_path.suffix.lower() in IMAGE_EXTENSIONS:
+                    meta["image_path"] = str(file_path)
                 if page_num is not None:
                     meta["page"] = page_num
 

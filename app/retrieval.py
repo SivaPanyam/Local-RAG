@@ -8,6 +8,7 @@ from typing import Any, Literal
 from .core.config import get_settings
 from .core.exceptions import RetrievalError
 from .embeddings import create_embedding_model, create_embeddings
+from .ontology.graph_store import OntologyGraphStore
 from .sparse_index import FTS5SparseIndex
 
 RetrievalStrategy = Literal["dense", "sparse", "hybrid"]
@@ -217,6 +218,58 @@ def retrieve_sparse(
     return index.search(question, top_k=top_k)
 
 
+def retrieve_graph(
+    question: str,
+    collection: Any,
+    *,
+    top_k: int = 5,
+    graph_store: OntologyGraphStore | None = None,
+) -> list[dict[str, Any]]:
+    """Retrieve chunks linked via 1-2 hop ontology graph traversal."""
+    if not hasattr(collection, "get"):
+        return []
+    kg = graph_store or OntologyGraphStore()
+    matched_entities = kg.find_matching_entities(question)
+    if not matched_entities:
+        return []
+
+    seen_refs: set[tuple[str, str]] = set()
+    chunk_refs: list[tuple[str, str]] = []
+    for ent in matched_entities[:3]:
+        for edge in kg.neighbors(ent["canonical_name"], max_hops=2):
+            did = str(edge.get("doc_id", ""))
+            cid = str(edge.get("chunk_id", ""))
+            if did and cid and (did, cid) not in seen_refs:
+                seen_refs.add((did, cid))
+                chunk_refs.append((did, cid))
+            if len(chunk_refs) >= top_k:
+                break
+        if len(chunk_refs) >= top_k:
+            break
+
+    results: list[dict[str, Any]] = []
+    for did, cid in chunk_refs[:top_k]:
+        try:
+            res = collection.get(
+                where={"$and": [{"doc_id": did}, {"chunk_id": cid}]},
+                include=["documents", "metadatas"],
+            )
+            docs = res.get("documents") or []
+            metas = res.get("metadatas") or []
+            if docs:
+                results.append(
+                    {
+                        "chunk": docs[0],
+                        "metadata": metas[0] if metas else {"doc_id": did, "chunk_id": cid},
+                        "distance": 0.35,
+                        "graph_matched": True,
+                    }
+                )
+        except Exception:
+            continue
+    return results
+
+
 def retrieve_documents(
     question: str,
     collection: Any,
@@ -224,8 +277,9 @@ def retrieve_documents(
     *,
     strategy: RetrievalStrategy | None = None,
     where: dict[str, Any] | None = None,
+    graph_store: OntologyGraphStore | None = None,
 ) -> list[dict[str, Any]]:
-    """Retrieve top-K chunks using dense, sparse (BM25), or hybrid (RRF) strategy."""
+    """Retrieve top-K chunks using dense, sparse (FTS5/BM25), or Tri-Index hybrid (RRF)."""
     if not question or not question.strip():
         return []
 
@@ -243,22 +297,37 @@ def retrieve_documents(
         if resolved_strategy == "sparse":
             return retrieve_sparse(question, collection, top_k=resolved_top_k, where=where)
 
-        # Hybrid: gather larger candidate pool from both dense & sparse, then fuse via RRF
+        # Tri-Index Hybrid: Dense + Sparse (FTS5/BM25) + Ontology Graph -> RRF
         candidate_k = max(resolved_top_k * 3, 10)
         dense_results = retrieve_dense(question, collection, top_k=candidate_k, where=where)
         sparse_results = retrieve_sparse(question, collection, top_k=candidate_k, where=where)
+        graph_results = (
+            retrieve_graph(question, collection, top_k=candidate_k, graph_store=graph_store)
+            if (where is None and settings.ontology_enabled)
+            else []
+        )
 
-        if not sparse_results:
+        if not sparse_results and not graph_results:
             return dense_results[:resolved_top_k]
 
-        return reciprocal_rank_fusion(
+        fused = reciprocal_rank_fusion(
             dense_results,
             sparse_results,
             rrf_k=settings.rrf_k,
             dense_weight=settings.hybrid_dense_weight,
             sparse_weight=settings.hybrid_sparse_weight,
-            top_k=resolved_top_k,
+            top_k=candidate_k if graph_results else resolved_top_k,
         )
+        if graph_results:
+            fused = reciprocal_rank_fusion(
+                fused,
+                graph_results,
+                rrf_k=settings.rrf_k,
+                dense_weight=1.0,
+                sparse_weight=settings.hybrid_graph_weight,
+                top_k=resolved_top_k,
+            )
+        return fused
     except RetrievalError:
         raise
     except Exception as exc:

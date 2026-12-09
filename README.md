@@ -10,7 +10,8 @@ No paid APIs or cloud subscriptions are required.
 
 - **Production Document Ingestion (`app/ingestion.py`, `app/registry.py`):** Path-traversal & magic-byte validation, SHA-256 content hashing, SQLite `DocumentRegistry` version tracking, incremental sync (new/changed/duplicate/deleted), per-file failure isolation, and table-aware loaders for `.pdf`, `.txt`, `.md`, `.csv`, `.html`, `.docx`, `.xlsx`, `.pptx`, and `.json`.
 - **Multi-Strategy Chunking Engine (`app/chunking.py`):** `fixed`, `recursive`, `sentence`, `token`, and `structure_aware` (section-preserving) strategies with distribution analytics.
-- **1,000+ Document Hybrid Retrieval & Reranking (`app/retrieval.py`, `app/sparse_index.py`, `app/reranking.py`, `app/query_intelligence.py`):** Cached CUDA/CPU FastEmbed (`BAAI/bge-small-en-v1.5`), persistent disk-backed **SQLite FTS5** BM25 index (`chroma_db/fts_index.sqlite`) with O(log N) lookup, batched ChromaDB upserts, weighted Reciprocal Rank Fusion (RRF), optional multi-query expansion, and local lexical+RRF reranking with Jaccard duplicate suppression.
+- **Multimodal & Multi-Model Routing (`app/vision.py`, `app/rag_pipeline.py`):** Supports `.png`, `.jpg`, `.jpeg`, and `.webp` images with VLM OCR/diagram captioning (`qwen2.5vl:3b`), routes query classification to `gemma3:1b`, structured extraction to `qwen2.5:3b`, visual QA to `qwen2.5vl:3b`, and text synthesis to `llama3.2:latest`.
+- **Enterprise Ontology & Tri-Index GraphRAG (`app/ontology/`):** Versioned `OntologySchema` (canonical entity types, typed relations, acronym alias resolution), persistent SQLite `OntologyGraphStore` (1–2 hop neighborhood traversal), and Tri-Index RRF fusion (`ChromaDB + SQLite FTS5 + Knowledge Graph`) with an interactive **Enterprise Ontology & Graph** workspace tab.
 - **Neighbor-Expanded Context, Grounded Generation & Security (`app/context.py`, `app/prompt.py`, `app/generation.py`):** Adjacent `chunk_id ± 1` neighbor expansion, `3000`-token budget with `lost_in_middle` ordering, `<untrusted_context>` prompt-injection framing, 1-shot inline citation prompting, bounded Ollama retries, and token streaming (`generate_answer_stream`).
 - **Verifiable Citations & Heuristic Reliability (`app/citations.py`, `app/reliability.py`):** Sentence-level `[1]` citation verification, fabricated citation detection, explicit `score_type="heuristic"` reliability assessment, and abstention handling.
 - **Conversational RAG & Experiment Tracking (`app/conversations.py`, `app/experiments.py`):** SQLite session-isolated history, follow-up query reformulation, and reproducible experiment logging (dataset version, config, model versions, git commit, metrics).
@@ -126,7 +127,7 @@ docker compose up --build -d
 
 ```powershell
 ruff check --no-cache app tests
-pytest -p no:cacheprovider                # 58 deterministic unit & API contract tests
+pytest -p no:cacheprovider                # 64 deterministic unit & API contract tests
 pytest -p no:cacheprovider -m integration # 4 live ChromaDB + FastEmbed + Ollama tests
 ```
 

@@ -58,7 +58,7 @@ def _build_metadata(chunk: Any, index: int) -> dict[str, Any]:
         "source": str(meta.get("source", "unknown")),
         "chunk_id": str(meta.get("chunk_id", index)),
     }
-    for key in ("source_key", "doc_id", "filename", "extension", "content_hash"):
+    for key in ("source_key", "doc_id", "filename", "extension", "content_hash", "modality", "image_path"):
         if key in meta and meta[key] is not None:
             payload[key] = str(meta[key])
     for int_key in ("page", "version"):
